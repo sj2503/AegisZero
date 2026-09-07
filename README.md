@@ -1,93 +1,211 @@
 # SwiftPatch
 
+> **Autonomous, AI-driven vulnerability remediation for PAN-OS — from nightly CVE discovery to secured customer edge devices, end to end.**
 
+SwiftPatch closes the gap between *finding* a vulnerability and *securing every impacted device in the field*. It scans PAN-OS source nightly, generates a validated patch and an impact-aware knowledge graph, publishes an official PAN-OS patch, and then autonomously deploys it to the exact fleet of impacted firewalls through Panorama — running pre-checks, install, and post-checks (with automatic rollback) — before notifying the customer that their perimeter is secured again.
 
-## Getting started
+---
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Table of Contents
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- [The Problem](#the-problem)
+- [The Solution](#the-solution)
+- [End-to-End Flow](#end-to-end-flow)
+- [Architecture](#architecture)
+- [Components](#components)
+- [The Central Dashboard](#the-central-dashboard)
+- [Knowledge Graph](#knowledge-graph)
+- [Slack Notifications](#slack-notifications)
+- [PAN-OS MCP & XML API](#pan-os-mcp--xml-api)
+- [Demo Walkthrough](#demo-walkthrough)
+- [Setup](#setup)
 
-## Add your files
+---
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+## The Problem
 
-```
-cd existing_repo
-git remote add origin https://code.pan.run/aaayush/swiftpatch.git
-git branch -M main
-git push -uf origin main
-```
+**AI allows attackers to weaponize 0-day exploits in minutes, while manual code analysis, patch creation, testing, and edge deployment take days or weeks.**
 
-## Integrate with your tools
+The asymmetry is the entire problem. Offense has been automated; defense has not.
 
-- [ ] [Set up project integrations](https://code.pan.run/aaayush/swiftpatch/-/settings/integrations)
+### The Agentic SDLC Threat Landscape
 
-## Collaborate with your team
+| Signal | Reality |
+| --- | --- |
+| **Massive AI adoption** | At least **50%** of code is now AI-generated across the industry — drastically speeding up development, but introducing unverified, unreviewed patterns at scale. |
+| **Functional yet insecure** | Only **10.5%** of AI coding-agent solutions are actually *secure*, despite **61%** being functionally correct. Code that works is not code that is safe. |
+| **Expanded SDLC attack surface** | The shift to agent-driven development creates a much wider, automated attack surface for malicious actors. |
+| **Legacy SAST inefficacy** | Rule-based scanners suffer a **69%** false-positive rate, rendering manual triage slow and ineffective. |
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+### The Project Logos Burden
 
-## Test and Deploy
+*Project Logos* was an internal initiative within the NGFW team to remediate all vulnerabilities surfaced by scans from **Mythos**. It caused a massive churn in priorities and overwhelmed the delivery pipeline:
 
-Use the built-in continuous integration in GitLab.
+| Metric | Impact |
+| --- | --- |
+| **50+ hot fixes** | Delivered across **21 releases** in just **3 months** — overwhelming deployment pipelines. |
+| **200,000+ upgrades** | Impacting **20,000+ enterprise customers**, each requiring labor-intensive manual updates. |
+| **>1,800 vulnerabilities** | Confirmed, unpublished vulnerabilities discovered to date — posing immediate, ongoing risk. |
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+The bottleneck is not detection alone. It is the *entire chain*: triage → fix → test → publish → identify impacted fleet → deploy to edge → verify → communicate. Every manual handoff in that chain is measured in days. SwiftPatch collapses it into an autonomous pipeline measured in minutes.
 
-***
+---
 
-# Editing this README
+## The Solution
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+SwiftPatch is an **agentic remediation pipeline** that automates the full lifecycle of a PAN-OS vulnerability:
 
-## Suggestions for a good README
+1. **Discover** — Nightly vulnerability scans on the PAN-OS repository surface CVEs directly in source code.
+2. **Remediate + Understand Impact** — For each vulnerability, SwiftPatch generates a PAN-OS code patch *and* a **knowledge graph** (built via AST parsing) that maps the blast radius of the change — the impacted areas that must be validated after the patch is applied.
+3. **Publish** — The validated patch is published as an official PAN-OS device patch through a Jenkins **patch-publish pipeline**.
+4. **Connect** — SwiftPatch talks to Panorama and firewalls through the **PAN-OS MCP**, which wraps the XML API to fetch details and trigger operational commands.
+5. **Target & prioritize** — Through Panorama (MCP), it resolves the impacted fleet. The **affected software version** defines *where the vulnerability lives* — every firewall on that version is in scope. The **running config** (matched via the **XPath of the feature carrying the CVE**) then classifies those in-scope devices into two priority tiers:
+   - **Feature active → immediately exploitable.** These devices are actively exposed and are patched first, on priority.
+   - **Feature not currently active → latent risk.** The vulnerable code is still present, so the device could be exposed the moment a customer enables the feature. These are still scheduled for patching, but with more room to coordinate — e.g. customer confirmation or a maintenance window — rather than an emergency push.
+6. **Deploy safely** — For each impacted device:
+   - **Pre-upgrade check** — confirm nothing will break on install.
+   - **Install** the patch.
+   - **Post-upgrade check** — confirm the patch is applied *and* that the areas flagged by the knowledge graph show no regressions.
+   - **Roll back automatically** if anything looks wrong.
+7. **Notify** — A **Slack bot** notifies a fixed audience (customers + hackathon judges) with a single, human-readable message: what the CVE was, and confirmation that the device was patched and secured.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+Everything is observable in real time through a **funky, cybersecurity-themed central dashboard** — red while the perimeter is exposed, turning green once the patch is deployed and the perimeter is secured.
 
-## Name
-Choose a self-explaining name for your project.
+---
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+## End-to-End Flow
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+![SwiftPatch end-to-end remediation flow](docs/flow.svg)
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+---
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+## Architecture
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+![SwiftPatch system architecture](docs/architecture.svg)
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+SwiftPatch is composed of loosely-coupled components communicating over the central dashboard's state and the MCP layer. The design is intentionally stack-agnostic — each component exposes a clear interface (scan results, patch artifact, impact graph, device inventory, deployment status) so pieces can be swapped or scaled independently.
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+---
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+## Components
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+### 1. Nightly Vulnerability Scanner
+Runs on a schedule against the PAN-OS repository and surfaces CVEs directly in source code. Rather than relying purely on rule-based SAST (with its ~69% false-positive rate), scan output is handed to the AI remediation stage where each finding is contextualized before a patch is proposed. Every discovered CVE is pushed to the dashboard, flipping the corresponding perimeter state to **RED**.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+### 2. Patch Generator
+For each confirmed vulnerability, generates a PAN-OS code patch suitable for the customer device. Output is a concrete, reviewable patch artifact that feeds the publish pipeline.
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+### 3. Knowledge Graph Engine
+Builds a **knowledge graph of PAN-OS changes via AST parsing** to identify the blast radius of each patch — the functions, features, and configuration surfaces impacted by the change. This graph directly drives the **post-upgrade checks**: after a patch is installed, SwiftPatch validates precisely the areas the graph flagged, catching regressions before they reach the customer. The graph is also rendered as a standalone HTML view, openable from the dashboard (see [Knowledge Graph](#knowledge-graph)).
 
-## License
-For open source projects, say how it is licensed.
+### 4. Jenkins Patch-Publish Pipeline
+Takes the validated patch and publishes it as an **official PAN-OS device patch**. This is the same trust boundary a real hot-fix would cross — SwiftPatch automates the publish step so a fix is deployable to devices without manual release wrangling.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+### 5. PAN-OS MCP (XML API)
+The control plane. The MCP wraps the PAN-OS **XML API** and exposes tools the pipeline uses to:
+- Fetch details from Panorama and firewalls.
+- Trigger operational (`op`) commands.
+- Resolve impacted devices.
+- Run pre/post-upgrade checks, install patches, and roll back.
+
+New endpoints are added to the XML API surface as our use case requires (see [PAN-OS MCP & XML API](#pan-os-mcp--xml-api)).
+
+### 6. Deployment Orchestrator
+Drives the safe-deploy loop per device: **pre-check → install → post-check → (rollback on failure)**. It combines Panorama's device targeting with the knowledge graph's impact map so that verification is always scoped to what actually changed.
+
+### 7. Central Dashboard
+The single pane of glass for the entire flow (see [The Central Dashboard](#the-central-dashboard)).
+
+### 8. Slack Bot
+Customer-facing notification layer (see [Slack Notifications](#slack-notifications)).
+
+---
+
+## The Central Dashboard
+
+A **funky, cybersecurity-themed** dashboard that visualizes the entire end-to-end flow in real time. It is the demo centerpiece.
+
+- **Theme:** Dark, cyber/SOC aesthetic. The perimeter starts **red** (exposed) and transitions to **green** with a **"Perimeter Secured"** message once the patch is deployed and post-checks pass.
+- **What it monitors, end to end:**
+  - Vulnerability scan status
+  - CVE detection & details
+  - Patch (fix) generation
+  - Patch publish (Jenkins)
+  - Impacted device resolution (via Panorama/MCP)
+  - Per-device patching progress
+  - Pre-check and post-check results (with rollback state)
+  - Notification-sent confirmation
+- **Knowledge Graph button:** A button opens the [knowledge graph HTML](#knowledge-graph) in a **new tab**, letting judges inspect the impact map for any patch directly from the UI.
+
+The dashboard is the narrative device for the demo: judges watch a live perimeter go from breached-and-red to secured-and-green as SwiftPatch works.
+
+---
+
+## Knowledge Graph
+
+The knowledge graph is generated by AST-parsing PAN-OS changes to map the **impacted areas** of a patch. It answers the question that makes autonomous deployment safe: *"If we change this, what else could break?"*
+
+- Powers the **post-upgrade regression checks** — SwiftPatch verifies exactly the impacted surfaces rather than blindly trusting a successful install.
+- Rendered as a **standalone HTML** artifact.
+- **Directly viewable from the dashboard** via a button that opens the graph in a new tab.
+
+---
+
+## Slack Notifications
+
+A Slack bot delivers customer-facing notifications to a **fixed set of users** (including judges, for the showcase). The design goal is a **single, human-readable message** that tells the customer, from their perspective:
+
+- **What went wrong** — the CVE and what it meant for their device.
+- **That it's fixed** — confirmation the device was patched and the perimeter secured successfully.
+
+One message, full story: from *"you were exposed"* to *"you're secured."*
+
+---
+
+## PAN-OS MCP & XML API
+
+SwiftPatch communicates with Panorama and firewalls exclusively through the **PAN-OS MCP**, which acts as a typed tool layer over the PAN-OS **XML API**.
+
+- **Fetch:** Device details, software versions, configuration via XPath.
+- **Target & prioritize:** The **affected software version** defines the impacted scope (all firewalls on that version carry the vulnerable code). The **running config**, confirmed via the **XPath of the feature carrying the CVE**, then classifies devices by risk: **feature active** = immediately exploitable (patch first), **feature inactive** = latent risk that could activate anytime (patch on a coordinated schedule). Nothing is dropped — config state only sets priority.
+- **Act:** Trigger `op` commands for pre-checks, patch install, post-checks, and rollback.
+- **Extend:** Where the use case needs data or actions the current API doesn't expose, we develop **new XML API endpoints** that the MCP can interact with.
+
+This keeps all device interaction behind one auditable, tool-based interface that the agentic pipeline can call safely.
+
+---
+
+## Demo Walkthrough
+
+The intended live demo, following the flow judges will watch on the dashboard:
+
+1. **Scan fires** → a CVE appears in the PAN-OS repo. Dashboard perimeter goes **RED**.
+2. **Patch + graph generated** → the fix and its impact map appear; judges can open the knowledge graph in a new tab.
+3. **Jenkins publishes** the official PAN-OS patch.
+4. **Panorama (via MCP)** resolves the impacted fleet by affected sw version, then prioritizes via config/XPath (feature active = patch now; feature inactive = latent risk, patch on schedule).
+5. **Safe deploy** runs per device: pre-check → install → post-check (KG regression check). Rollback triggers automatically if anything fails.
+6. **Perimeter turns GREEN** — "Perimeter Secured."
+7. **Slack notification** lands for customers + judges: CVE explained, device confirmed secured.
+
+---
+
+## Setup
+
+> This is a hackathon project composed of independent services. Exact runtimes are intentionally left stack-agnostic; wire each component per your environment.
+
+**Prerequisites**
+- Access to the PAN-OS repository for scanning.
+- A Jenkins instance for the patch-publish pipeline.
+- Panorama + firewall(s) reachable via the PAN-OS **XML API**.
+- The **PAN-OS MCP** server configured against your Panorama/FW credentials.
+- A Slack workspace + bot token, with the fixed notification audience configured.
+
+**High-level bring-up**
+1. Configure and schedule the **nightly scanner** against the PAN-OS repo.
+2. Stand up the **patch generator** and **knowledge graph** engine; confirm they emit a patch artifact + impact graph HTML.
+3. Connect the **Jenkins patch-publish pipeline** to consume the patch artifact.
+4. Point the **PAN-OS MCP** at Panorama/FW; verify fetch + `op` command tools work.
+5. Run the **central dashboard** and confirm it receives status from every stage.
+6. Configure the **Slack bot** audience and message template.
+
+> ⚙️ Component-specific configuration (endpoints, credentials, schedules) should be documented in each service's directory as the codebase lands.
