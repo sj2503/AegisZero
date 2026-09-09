@@ -1,8 +1,8 @@
-# SwiftPatch
+# AegisZero
 
 > **Autonomous, AI-driven vulnerability remediation for PAN-OS — from nightly CVE discovery to secured customer edge devices, end to end.**
 
-SwiftPatch closes the gap between *finding* a vulnerability and *securing every impacted device in the field*. It scans PAN-OS source nightly, generates a validated patch and an impact-aware knowledge graph, publishes an official PAN-OS patch, and then autonomously deploys it to the exact fleet of impacted firewalls through Panorama — running pre-checks, install, and post-checks (with automatic rollback) — before notifying the customer that their perimeter is secured again.
+AegisZero closes the gap between *finding* a vulnerability and *securing every impacted device in the field*. It scans PAN-OS source nightly, generates a validated patch and an impact-aware knowledge graph, publishes an official PAN-OS patch, and then autonomously deploys it to the exact fleet of impacted firewalls through Panorama — running pre-checks, install, and post-checks (with automatic rollback) — before notifying the customer that their perimeter is secured again.
 
 ---
 
@@ -47,18 +47,18 @@ The asymmetry is the entire problem. Offense has been automated; defense has not
 | **200,000+ upgrades** | Impacting **20,000+ enterprise customers**, each requiring labor-intensive manual updates. |
 | **>1,800 vulnerabilities** | Confirmed, unpublished vulnerabilities discovered to date — posing immediate, ongoing risk. |
 
-The bottleneck is not detection alone. It is the *entire chain*: triage → fix → test → publish → identify impacted fleet → deploy to edge → verify → communicate. Every manual handoff in that chain is measured in days. SwiftPatch collapses it into an autonomous pipeline measured in minutes.
+The bottleneck is not detection alone. It is the *entire chain*: triage → fix → test → publish → identify impacted fleet → deploy to edge → verify → communicate. Every manual handoff in that chain is measured in days. AegisZero collapses it into an autonomous pipeline measured in minutes.
 
 ---
 
 ## The Solution
 
-SwiftPatch is an **agentic remediation pipeline** that automates the full lifecycle of a PAN-OS vulnerability:
+AegisZero is an **agentic remediation pipeline** that automates the full lifecycle of a PAN-OS vulnerability:
 
 1. **Discover** — Nightly vulnerability scans on the PAN-OS repository surface CVEs directly in source code.
-2. **Remediate + Understand Impact** — For each vulnerability, SwiftPatch generates a PAN-OS code patch *and* a **knowledge graph** (built via AST parsing) that maps the blast radius of the change — the impacted areas that must be validated after the patch is applied.
+2. **Remediate + Understand Impact** — For each vulnerability, AegisZero generates a PAN-OS code patch *and* a **knowledge graph** (built via AST parsing) that maps the blast radius of the change — the impacted areas that must be validated after the patch is applied.
 3. **Publish** — The validated patch is published as an official PAN-OS device patch through a Jenkins **patch-publish pipeline**.
-4. **Connect** — SwiftPatch talks to Panorama and firewalls through the **PAN-OS MCP**, which wraps the XML API to fetch details and trigger operational commands.
+4. **Connect** — AegisZero talks to Panorama and firewalls through the **PAN-OS MCP**, which wraps the XML API to fetch details and trigger operational commands.
 5. **Target & prioritize** — Through Panorama (MCP), it resolves the impacted fleet. The **affected software version** defines *where the vulnerability lives* — every firewall on that version is in scope. The **running config** (matched via the **XPath of the feature carrying the CVE**) then classifies those in-scope devices into two priority tiers:
    - **Feature active → immediately exploitable.** These devices are actively exposed and are patched first, on priority.
    - **Feature not currently active → latent risk.** The vulnerable code is still present, so the device could be exposed the moment a customer enables the feature. These are still scheduled for patching, but with more room to coordinate — e.g. customer confirmation or a maintenance window — rather than an emergency push.
@@ -75,15 +75,15 @@ Everything is observable in real time through a **funky, cybersecurity-themed ce
 
 ## End-to-End Flow
 
-![SwiftPatch end-to-end remediation flow](docs/flow.svg)
+![AegisZero end-to-end remediation flow](assets/flow.svg)
 
 ---
 
 ## Architecture
 
-![SwiftPatch system architecture](docs/architecture.svg)
+![AegisZero system architecture](assets/architecture.svg)
 
-SwiftPatch is composed of loosely-coupled components communicating over the central dashboard's state and the MCP layer. The design is intentionally stack-agnostic — each component exposes a clear interface (scan results, patch artifact, impact graph, device inventory, deployment status) so pieces can be swapped or scaled independently.
+AegisZero is composed of loosely-coupled components communicating over the central dashboard's state and the MCP layer. The design is intentionally stack-agnostic — each component exposes a clear interface (scan results, patch artifact, impact graph, device inventory, deployment status) so pieces can be swapped or scaled independently.
 
 ---
 
@@ -96,10 +96,10 @@ Runs on a schedule against the PAN-OS repository and surfaces CVEs directly in s
 For each confirmed vulnerability, generates a PAN-OS code patch suitable for the customer device. Output is a concrete, reviewable patch artifact that feeds the publish pipeline.
 
 ### 3. Knowledge Graph Engine
-Builds a **knowledge graph of PAN-OS changes via AST parsing** to identify the blast radius of each patch — the functions, features, and configuration surfaces impacted by the change. This graph directly drives the **post-upgrade checks**: after a patch is installed, SwiftPatch validates precisely the areas the graph flagged, catching regressions before they reach the customer. The graph is also rendered as a standalone HTML view, openable from the dashboard (see [Knowledge Graph](#knowledge-graph)).
+Builds a **knowledge graph of PAN-OS changes via AST parsing** to identify the blast radius of each patch — the functions, features, and configuration surfaces impacted by the change. This graph directly drives the **post-upgrade checks**: after a patch is installed, AegisZero validates precisely the areas the graph flagged, catching regressions before they reach the customer. The graph is also rendered as a standalone HTML view, openable from the dashboard (see [Knowledge Graph](#knowledge-graph)).
 
 ### 4. Jenkins Patch-Publish Pipeline
-Takes the validated patch and publishes it as an **official PAN-OS device patch**. This is the same trust boundary a real hot-fix would cross — SwiftPatch automates the publish step so a fix is deployable to devices without manual release wrangling.
+Takes the validated patch and publishes it as an **official PAN-OS device patch**. This is the same trust boundary a real hot-fix would cross — AegisZero automates the publish step so a fix is deployable to devices without manual release wrangling.
 
 ### 5. PAN-OS MCP (XML API)
 The control plane. The MCP wraps the PAN-OS **XML API** and exposes tools the pipeline uses to:
@@ -137,7 +137,7 @@ A **funky, cybersecurity-themed** dashboard that visualizes the entire end-to-en
   - Notification-sent confirmation
 - **Knowledge Graph button:** A button opens the [knowledge graph HTML](#knowledge-graph) in a **new tab**, letting judges inspect the impact map for any patch directly from the UI.
 
-The dashboard is the narrative device for the demo: judges watch a live perimeter go from breached-and-red to secured-and-green as SwiftPatch works.
+The dashboard is the narrative device for the demo: judges watch a live perimeter go from breached-and-red to secured-and-green as AegisZero works.
 
 ---
 
@@ -145,7 +145,7 @@ The dashboard is the narrative device for the demo: judges watch a live perimete
 
 The knowledge graph is generated by AST-parsing PAN-OS changes to map the **impacted areas** of a patch. It answers the question that makes autonomous deployment safe: *"If we change this, what else could break?"*
 
-- Powers the **post-upgrade regression checks** — SwiftPatch verifies exactly the impacted surfaces rather than blindly trusting a successful install.
+- Powers the **post-upgrade regression checks** — AegisZero verifies exactly the impacted surfaces rather than blindly trusting a successful install.
 - Rendered as a **standalone HTML** artifact.
 - **Directly viewable from the dashboard** via a button that opens the graph in a new tab.
 
@@ -164,7 +164,7 @@ One message, full story: from *"you were exposed"* to *"you're secured."*
 
 ## PAN-OS MCP & XML API
 
-SwiftPatch communicates with Panorama and firewalls exclusively through the **PAN-OS MCP**, which acts as a typed tool layer over the PAN-OS **XML API**.
+AegisZero communicates with Panorama and firewalls exclusively through the **PAN-OS MCP**, which acts as a typed tool layer over the PAN-OS **XML API**.
 
 - **Fetch:** Device details, software versions, configuration via XPath.
 - **Target & prioritize:** The **affected software version** defines the impacted scope (all firewalls on that version carry the vulnerable code). The **running config**, confirmed via the **XPath of the feature carrying the CVE**, then classifies devices by risk: **feature active** = immediately exploitable (patch first), **feature inactive** = latent risk that could activate anytime (patch on a coordinated schedule). Nothing is dropped — config state only sets priority.
