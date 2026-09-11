@@ -1,0 +1,32 @@
+# PAN-OS device inventory.
+#
+# Each device entry provides the connection details used by the PAN-OS MCP to
+# authenticate against the XML API. An API key is generated per device at
+# startup (type=keygen) and cached for the lifetime of the process, so the
+# username/password here are only used to mint that key.
+#
+# Copy this file to `devices.yaml` and fill in real credentials. The path can be
+# overridden with the PANOS_DEVICES_FILE environment variable.
+#
+# `name` is a friendly identifier you can pass to tools instead of the IP.
+# `verify_ssl` defaults to false (PAN-OS boxes usually have self-signed certs),
+# matching the `curl -k` behaviour.
+
+devices:
+  - name: panorama
+    host: 10.0.0.10
+    username: admin
+    password: "changeme"
+    verify_ssl: false
+
+  - name: fw-edge-01
+    host: 10.0.1.21
+    username: admin
+    password: "changeme"
+    verify_ssl: false
+
+  - name: fw-edge-02
+    host: 10.0.1.22
+    username: admin
+    password: "changeme"
+    verify_ssl: false

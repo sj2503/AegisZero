@@ -1,0 +1,13 @@
+# Real device credentials — never commit.
+devices.yaml
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.uv/
+.uv-cache/
+dist/
+build/
+*.egg-info/
+.env
