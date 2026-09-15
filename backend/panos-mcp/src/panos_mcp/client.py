@@ -38,23 +38,34 @@ class PanosResponse:
     def result(self) -> ET.Element | None:
         return self.root.find("result")
 
+    def error_detail(self) -> str | None:
+        """Return the device's error message(s), if ``status == "error"``."""
+        msgs = [m.text or "" for m in self.root.iter("msg")] + [
+            l.text or "" for l in self.root.iter("line")
+        ]
+        detail = "; ".join(m.strip() for m in msgs if m and m.strip())
+        return detail or None
+
     def result_text(self) -> str:
-        """Return the inner XML of ``<result>`` as a string (or the raw body)."""
+        """Return the inner XML of ``<result>`` as a string.
+
+        Falls back to the device's error message for error responses (which
+        usually carry no ``<result>``), then to the raw body as a last resort.
+        """
         result = self.result
         if result is None:
-            return self.raw
+            return self.error_detail() or self.raw
         parts: list[str] = []
         if result.text and result.text.strip():
             parts.append(result.text.strip())
         for child in result:
             parts.append(ET.tostring(child, encoding="unicode"))
-        return "\n".join(parts) if parts else self.raw
+        return "\n".join(parts) if parts else (self.error_detail() or self.raw)
 
     def job_id(self) -> str | None:
         """Return the enqueued job id, if the response carries one.
 
         Patch download/install/apply commands return ``<result><job>N</job>...``.
-        Matches the reference script's ``root.findtext(".//job")``.
         """
         job = self.root.find(".//job")
         if job is None:
@@ -70,7 +81,7 @@ class PanosResponse:
 class PanosClient:
     """Async XML API client for a set of PAN-OS devices with key caching."""
 
-    def __init__(self, timeout: float = 30.0) -> None:
+    def __init__(self, timeout: float = 600.0) -> None:
         self._timeout = timeout
         # Cache of generated API keys, keyed by device host.
         self._key_cache: dict[str, str] = {}
@@ -89,18 +100,19 @@ class PanosClient:
 
     @staticmethod
     def _parse(raw: str) -> PanosResponse:
+        """Parse a raw API response.
+
+        A PAN-OS ``status="error"`` response (bad job id, invalid command
+        syntax, etc.) is a normal, expected outcome — it's returned as a
+        ``PanosResponse`` for the caller to surface as structured data, not
+        raised as an exception. Only a response that isn't valid XML at all
+        raises, since that's a genuine failure to talk to the device.
+        """
         try:
             root = ET.fromstring(raw)
-        except ET.ParseError as exc:  # pragma: no cover - defensive
+        except ET.ParseError as exc:
             raise PanosApiError(f"Failed to parse XML API response: {exc}\nBody: {raw[:500]}") from exc
         status = root.attrib.get("status", "unknown")
-        if status == "error":
-            # Surface the device's error message(s) verbatim.
-            msgs = [m.text or "" for m in root.iter("msg")] + [
-                l.text or "" for l in root.iter("line")
-            ]
-            detail = "; ".join(m.strip() for m in msgs if m and m.strip()) or raw[:500]
-            raise PanosApiError(f"PAN-OS API error: {detail}")
         return PanosResponse(status=status, raw=raw, root=root)
 
     async def get_api_key(self, device: Device, *, force_refresh: bool = False) -> str:
@@ -127,6 +139,10 @@ class PanosClient:
                 resp.raise_for_status()
                 parsed = self._parse(resp.text)
 
+            if parsed.status == "error":
+                raise PanosApiError(
+                    f"keygen for {device.name} ({device.host}) failed: {parsed.error_detail() or parsed.raw[:500]}"
+                )
             key_el = parsed.root.find("./result/key")
             if key_el is None or not (key_el.text or "").strip():
                 raise PanosApiError(f"keygen for {device.name} ({device.host}) returned no key")
@@ -152,31 +168,42 @@ class PanosClient:
         await asyncio.gather(*(_one(d) for d in devices))
         return results
 
-    async def op(self, device: Device, cmd: str, *, retry_on_auth: bool = True) -> PanosResponse:
+    async def op(
+        self,
+        device: Device,
+        cmd: str,
+        *,
+        target: str | None = None,
+        retry_on_auth: bool = True,
+    ) -> PanosResponse:
         """Execute an operational command via ``type=op``.
 
         Args:
-            device: Target device.
+            device: Device to connect to (a firewall, or the managing Panorama).
             cmd: The op command in PAN-OS XML form, e.g.
                 ``<show><system><info></info></system></show>``.
+            target: Optional firewall serial number. When set, ``device`` must be
+                the managing Panorama and the command is executed on that
+                firewall via Panorama's ``target=<serial>`` redirect. When
+                omitted, the command runs directly against ``device``.
             retry_on_auth: If the call fails with an auth error, regenerate the
                 key once and retry (keys can expire / be invalidated).
         """
         key = await self.get_api_key(device)
         params = {"type": "op", "cmd": cmd, "key": key}
+        if target:
+            params["target"] = target
         async with self._client(device) as client:
             resp = await client.get(device.base_url, params=params)
             resp.raise_for_status()
-            try:
-                return self._parse(resp.text)
-            except PanosApiError as exc:
-                if retry_on_auth and _looks_like_auth_error(str(exc)):
-                    key = await self.get_api_key(device, force_refresh=True)
-                    params["key"] = key
-                    resp = await client.get(device.base_url, params=params)
-                    resp.raise_for_status()
-                    return self._parse(resp.text)
-                raise
+            parsed = self._parse(resp.text)
+            if retry_on_auth and parsed.status == "error" and _looks_like_auth_error(parsed.error_detail() or ""):
+                key = await self.get_api_key(device, force_refresh=True)
+                params["key"] = key
+                resp = await client.get(device.base_url, params=params)
+                resp.raise_for_status()
+                parsed = self._parse(resp.text)
+            return parsed
 
 
 def _looks_like_auth_error(message: str) -> bool:
