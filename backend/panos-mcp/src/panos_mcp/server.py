@@ -27,7 +27,7 @@ Tools:
   * ``show_system_info``          — ``show system info``.
   * ``show_jobs_all``             — ``show jobs all``.
   * ``show_job``                  — ``show jobs id <job_id>``.
-  * ``show_config_merged``        — ``show config merged``.
+  * ``show_config_candidate``     — ``show config candidate``.
   * ``patch_check``               — ``request system patch check``.
   * ``patch_download``            — ``request system patch download version <v>``.
   * ``patch_install``             — ``request system patch install version <v>``.
@@ -160,16 +160,17 @@ async def show_job(device: str, job_id: str, target: str | None = None) -> dict[
 
 
 @mcp.tool
-async def show_config_merged(device: str, target: str | None = None) -> dict[str, str | None]:
-    """Get the effective, fully merged running configuration of a device.
+async def show_config_candidate(device: str, target: str | None = None) -> dict[str, str | None]:
+    """Get the candidate configuration of a device — staged, not-yet-committed edits.
 
-    Runs PAN-OS `show config merged`, returning the complete active
-    configuration as XML — the device's own local config combined with
-    anything pushed down from Panorama. Use this to inspect current
-    configuration state, e.g. to confirm a specific setting/feature before or
-    after a patch, independent of where that setting was actually defined.
+    Runs PAN-OS `show config candidate`, returning the candidate config as
+    XML: the working copy of the configuration including any changes made but
+    not yet committed. This differs from the running configuration in that it
+    reflects edits still pending a commit. Use this to review what a pending
+    change would actually apply before committing it, e.g. to sanity-check a
+    configuration change ahead of a patch or as part of a pre-check.
     """
-    return (await dispatcher.run_cli(device, "show config merged", target=target)).to_dict()
+    return (await dispatcher.run_cli(device, "show config candidate", target=target)).to_dict()
 
 
 # --- Patch operations -----------------------------------------------------------

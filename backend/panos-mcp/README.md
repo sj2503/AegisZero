@@ -24,7 +24,7 @@ The server runs on **streamable-http** by default.
 | `show_system_info` | `show system info` | `device`, `target=None` |
 | `show_jobs_all` | `show jobs all` | `device`, `target=None` |
 | `show_job` | `show jobs id <job_id>` | `device`, `job_id`, `target=None` |
-| `show_config_merged` | `show config merged` | `device`, `target=None` |
+| `show_config_candidate` | `show config candidate` | `device`, `target=None` |
 | `patch_check` | `request system patch check` | `device`, `target=None` |
 | `patch_download` | `request system patch download version <v>` | `device`, `version`, `target=None` |
 | `patch_install` | `request system patch install version <v>` | `device`, `version`, `target=None` |
