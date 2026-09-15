@@ -1,0 +1,4 @@
+slack_bolt>=1.18
+aiohttp>=3.9
+flask>=3.0
+python-dotenv>=1.0
