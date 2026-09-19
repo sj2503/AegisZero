@@ -174,3 +174,56 @@ hooks = HookRegistry()
 async def _log_every_event(event: Event) -> None:
     actor = f" by {event.actor_name}" if event.actor_name else ""
     logger.info(f"🪝 EVENT [{event.type}]{actor} :: {event.payload}")
+
+
+# ---------------------------------------------------------------------------
+# Server gate hook (optional; for running the slackbot as a SEPARATE process).
+#
+# The AegisZero server normally runs the slackbot IN-PROCESS and binds these
+# same decision events to its gates directly (no HTTP). This hook is only needed
+# when the slackbot runs on its own, out-of-process from the server: it forwards
+# approval/denial button clicks to ``POST /api/gate/<gate_id>`` so a blocked
+# pipeline phase can resume.
+#
+# Mapping: the server opens gate "pr" before PR approval and "deploy" before the
+# rollout, so we key off the event type. Env-gated: set SERVER_URL to enable
+# (leave it unset for the in-process setup to avoid double-resolving). Failures
+# are logged, never raised.
+# ---------------------------------------------------------------------------
+
+import os
+
+try:
+    import aiohttp  # already a slackbot dependency (see requirements.txt)
+    _HAS_AIOHTTP = True
+except Exception:  # noqa: BLE001
+    _HAS_AIOHTTP = False
+
+# event type -> (server gate id, approved?)
+_GATE_EVENTS = {
+    "pr.approved": ("pr", True),
+    "pr.denied": ("pr", False),
+    "deploy.approved": ("deploy", True),
+    "deploy.denied": ("deploy", False),
+}
+
+
+@hooks.on("*")
+async def _forward_gate_decision(event: Event) -> None:
+    mapping = _GATE_EVENTS.get(event.type)
+    if mapping is None:
+        return
+    server_url = os.environ.get("SERVER_URL")
+    if not server_url or not _HAS_AIOHTTP:
+        logger.debug("Server gate forwarding skipped (SERVER_URL unset or aiohttp missing)")
+        return
+
+    gate_id, approved = mapping
+    url = f"{server_url.rstrip('/')}/api/gate/{gate_id}"
+    payload = {"approved": approved, "actor": event.actor_name or event.actor_id}
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                logger.info(f"➡️ Forwarded '{event.type}' to server gate '{gate_id}' -> {resp.status}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"⚠️ Could not forward gate decision to server ({e})")

@@ -75,6 +75,48 @@ BOT_LOOP: asyncio.AbstractEventLoop | None = None
 
 
 # ---------------------------------------------------------------------------
+# Broadcast registry: track every recipient's copy of an approval request so
+# that when ANY one person acts, ALL copies can be updated to the resolved
+# state (buttons removed, "Approved by XYZ"). Keyed by workflow request id.
+# ---------------------------------------------------------------------------
+
+
+class _Broadcast:
+    """Tracks the sent-message coordinates for one approval request.
+
+    ``targets`` holds (channel, ts) for every recipient copy. ``resolved`` is a
+    one-shot latch so the first click wins and later clicks don't re-fan-out.
+    """
+
+    def __init__(self) -> None:
+        self.targets: list[tuple[str, str]] = []
+        self.resolved: bool = False
+
+
+# request id -> _Broadcast. In-memory; fine for the demo's single-process bot.
+_BROADCASTS: dict[str, _Broadcast] = {}
+
+
+def _broadcast_for(request_id: str) -> _Broadcast:
+    bc = _BROADCASTS.get(request_id)
+    if bc is None:
+        bc = _Broadcast()
+        _BROADCASTS[request_id] = bc
+    return bc
+
+
+def _new_broadcast(request_id: str) -> _Broadcast:
+    """Start a fresh broadcast for a request id, replacing any prior one.
+
+    Called when a new approval request is sent so a re-run (same id, e.g. "pr")
+    isn't blocked by a previous run's resolved latch.
+    """
+    bc = _Broadcast()
+    _BROADCASTS[request_id] = bc
+    return bc
+
+
+# ---------------------------------------------------------------------------
 # Environment-driven recipient configuration
 # ---------------------------------------------------------------------------
 
@@ -85,11 +127,14 @@ def _parse_ids(raw: str | None) -> list[str]:
     return [part.strip() for part in raw.replace("\n", ",").split(",") if part.strip()]
 
 
-# Set 1 reviews pull requests; set 2 approves deployments. The customer channel
-# receives the remediation notifications.
+# Set 1 reviews pull requests; set 2 approves deployments. The customer/judge
+# recipients receive the remediation notifications (supports multiple, so the
+# whole audience — customers + judges — gets the "perimeter secured" message).
 PR_REVIEWERS = _parse_ids(os.environ.get("PR_REVIEWER_IDS"))
 DEPLOY_APPROVERS = _parse_ids(os.environ.get("DEPLOY_APPROVER_IDS"))
-CUSTOMER_CHANNEL = os.environ.get("CUSTOMER_NOTIFY_CHANNEL")  # Channel ID, or user ID for a DM.
+# Comma/newline-separated list of channel and/or user IDs. Single value still
+# works (parsed into a one-element list). Kept as CUSTOMER_CHANNELS (list).
+CUSTOMER_CHANNELS = _parse_ids(os.environ.get("CUSTOMER_NOTIFY_CHANNEL"))
 
 
 async def _resolve_name(client, user_id: str) -> str:
@@ -207,19 +252,26 @@ def _pr_blocks(pr: dict, resolved: str | None = None) -> list[dict]:
 
 
 async def send_pr_approval(pr: dict, client=None) -> None:
-    """Send a pull request review request to every reviewer in set 1."""
+    """Send a pull request review request to every reviewer in set 1.
+
+    Records each recipient's message coordinates so that when any one reviewer
+    approves/denies, all copies can be updated to the resolved state.
+    """
     client = client or app.client
     if not PR_REVIEWERS:
         logger.warning("⚠️ No PR_REVIEWER_IDS configured; no reviewers to notify.")
     text = f"PR review requested: {pr.get('title', '')}"
+    bc = _new_broadcast(pr.get("id", ""))
     for uid in PR_REVIEWERS:
         try:
-            await client.chat_postMessage(
+            resp = await client.chat_postMessage(
                 channel=uid,
                 text=text,
                 # Blue-accented card, visually distinct from the other workflows.
                 attachments=[{"color": ACCENT_PR, "blocks": _pr_blocks(pr)}],
             )
+            # Track (channel, ts) so we can update this copy on resolution.
+            bc.targets.append((resp["channel"], resp["ts"]))
             logger.info(f"📨 Sent PR approval request to {uid}")
         except Exception as e:
             logger.error(f"❌ Failed to send PR request to {uid}: {e}")
@@ -230,29 +282,50 @@ async def _resolve_pr(ack, body, client, approved: bool):
     actor_id = body["user"]["id"]
     actor_name = await _resolve_name(client, actor_id)
     data = json.loads(body["actions"][0]["value"])
+    request_id = data.get("id", "")
 
     verb = "Approved" if approved else "Denied"
     emoji = "✅" if approved else "❌"
     resolved = f"{emoji} *{verb} by {actor_name}*"
 
-    # The original content lives inside the attachment; keep its header/detail
-    # sections and replace the action buttons with the resolved status line.
+    bc = _broadcast_for(request_id)
+    if bc.resolved:
+        # Someone already acted; ignore later clicks so we don't re-fan-out.
+        logger.info(f"↩️ PR {request_id} already resolved; ignoring click by {actor_name}")
+        return
+    bc.resolved = True
+
+    # Rebuild the resolved card (header/detail kept, buttons replaced by the
+    # status line) from the clicker's message content so every copy matches.
     original = _attachment_blocks(body)
     header_section = original[:2] if len(original) >= 2 else original
     new_blocks = header_section + [
         {"type": "context", "elements": [{"type": "mrkdwn", "text": resolved}]}
     ]
+    attachments = [
+        {"color": ACCENT_OK if approved else ACCENT_DENY, "blocks": new_blocks}
+    ]
+    summary = f"PR {verb.lower()} by {actor_name}"
 
-    await client.chat_update(
-        channel=body["channel"]["id"],
-        ts=body["message"]["ts"],
-        text=f"PR {verb.lower()} by {actor_name}",
-        # Recolor the accent bar to reflect the outcome (green / red).
-        attachments=[
-            {"color": ACCENT_OK if approved else ACCENT_DENY, "blocks": new_blocks}
-        ],
+    # Update EVERY recipient's copy so all reviewers see "Approved by XYZ" and
+    # lose their buttons. Fall back to just the clicked message if we somehow
+    # have no tracked targets (e.g. bot restarted after sending).
+    targets = bc.targets or [(body["channel"]["id"], body["message"]["ts"])]
+    for channel, ts in targets:
+        try:
+            await client.chat_update(
+                channel=channel,
+                ts=ts,
+                text=summary,
+                attachments=attachments,
+            )
+        except Exception as e:
+            logger.error(f"❌ Failed to update PR message {channel}/{ts}: {e}")
+
+    logger.info(
+        f"{emoji} PR {verb.upper()} by {actor_name} ({actor_id}); "
+        f"updated {len(targets)} recipient message(s) :: {data}"
     )
-    logger.info(f"{emoji} PR {verb.upper()} by {actor_name} ({actor_id}) :: {data}")
 
     await hooks.emit(
         "pr.approved" if approved else "pr.denied",
@@ -343,19 +416,25 @@ def _deploy_blocks(dep: dict, resolved: str | None = None) -> list[dict]:
 
 
 async def send_deploy_approval(dep: dict, client=None) -> None:
-    """Send a pre-deployment approval request to every approver in set 2."""
+    """Send a pre-deployment approval request to every approver in set 2.
+
+    Records each recipient's message coordinates so that when any one approver
+    acts, all copies can be updated to the resolved state.
+    """
     client = client or app.client
     if not DEPLOY_APPROVERS:
         logger.warning("⚠️ No DEPLOY_APPROVER_IDS configured; no approvers to notify.")
     text = f"Pre-deploy approval requested: {dep.get('cve', '')}"
+    bc = _new_broadcast(dep.get("id", ""))
     for uid in DEPLOY_APPROVERS:
         try:
-            await client.chat_postMessage(
+            resp = await client.chat_postMessage(
                 channel=uid,
                 text=text,
                 # Amber-accented card, distinct from PR (blue) and remediation.
                 attachments=[{"color": ACCENT_DEPLOY, "blocks": _deploy_blocks(dep)}],
             )
+            bc.targets.append((resp["channel"], resp["ts"]))
             logger.info(f"📨 Sent deploy approval request to {uid}")
         except Exception as e:
             logger.error(f"❌ Failed to send deploy request to {uid}: {e}")
@@ -366,6 +445,7 @@ async def _resolve_deploy(ack, body, client, approved: bool):
     actor_id = body["user"]["id"]
     actor_name = await _resolve_name(client, actor_id)
     data = json.loads(body["actions"][0]["value"])
+    request_id = data.get("id", "")
 
     if approved:
         resolved = f"✅ *Deployment to devices approved by {actor_name}*"
@@ -374,21 +454,34 @@ async def _resolve_deploy(ack, body, client, approved: bool):
         resolved = f"❌ *Deployment denied by {actor_name}*"
         verb = "denied"
 
+    bc = _broadcast_for(request_id)
+    if bc.resolved:
+        logger.info(f"↩️ Deploy {request_id} already resolved; ignoring click by {actor_name}")
+        return
+    bc.resolved = True
+
     original = _attachment_blocks(body)
     header_section = original[:2] if len(original) >= 2 else original
     new_blocks = header_section + [
         {"type": "context", "elements": [{"type": "mrkdwn", "text": resolved}]}
     ]
+    attachments = [
+        {"color": ACCENT_OK if approved else ACCENT_DENY, "blocks": new_blocks}
+    ]
+    summary = f"Deployment {verb} by {actor_name}"
 
-    await client.chat_update(
-        channel=body["channel"]["id"],
-        ts=body["message"]["ts"],
-        text=f"Deployment {verb} by {actor_name}",
-        # Recolor the accent bar to reflect the outcome (green / red).
-        attachments=[
-            {"color": ACCENT_OK if approved else ACCENT_DENY, "blocks": new_blocks}
-        ],
-    )
+    # Update EVERY approver's copy so all see the resolution and lose buttons.
+    targets = bc.targets or [(body["channel"]["id"], body["message"]["ts"])]
+    for channel, ts in targets:
+        try:
+            await client.chat_update(
+                channel=channel,
+                ts=ts,
+                text=summary,
+                attachments=attachments,
+            )
+        except Exception as e:
+            logger.error(f"❌ Failed to update deploy message {channel}/{ts}: {e}")
 
     logger.info(f"🚀 Deployment {verb.upper()} by {actor_name} ({actor_id}) :: {data}")
 
@@ -486,23 +579,40 @@ def _remediation_blocks(info: dict) -> list[dict]:
 
 
 async def send_remediation_notice(info: dict, client=None) -> None:
-    """Send the customer notification confirming the patch was installed and
-    the vulnerability remediated."""
+    """Send the customer/judge notification confirming the patch was installed
+    and the vulnerability remediated.
+
+    Sends to every configured recipient (CUSTOMER_NOTIFY_CHANNEL may list
+    multiple channel/user IDs), so the full audience — customers and judges —
+    receives the "perimeter secured" message. An optional ``info["channel"]``
+    override may be a single ID or a list of IDs.
+    """
     client = client or app.client
-    channel = info.get("channel") or CUSTOMER_CHANNEL
-    if not channel:
+
+    # Resolve recipients: per-call override (single or list) else configured list.
+    override = info.get("channel") or info.get("channels")
+    if override:
+        recipients = override if isinstance(override, list) else [override]
+    else:
+        recipients = CUSTOMER_CHANNELS
+
+    if not recipients:
         logger.warning("⚠️ No CUSTOMER_NOTIFY_CHANNEL configured; cannot send notice.")
         return
-    try:
-        await client.chat_postMessage(
-            channel=channel,
-            text=f"Perimeter secured — {info.get('cve', '')}",
-            # Green-accented card for the success/"secured" treatment.
-            attachments=[{"color": ACCENT_OK, "blocks": _remediation_blocks(info)}],
-        )
-        logger.info(f"📢 Sent remediation notice for {info.get('cve')} to {channel}")
-    except Exception as e:
-        logger.error(f"❌ Failed to send remediation notice: {e}")
+
+    blocks = _remediation_blocks(info)
+    text = f"Perimeter secured — {info.get('cve', '')}"
+    for channel in recipients:
+        try:
+            await client.chat_postMessage(
+                channel=channel,
+                text=text,
+                # Green-accented card for the success/"secured" treatment.
+                attachments=[{"color": ACCENT_OK, "blocks": blocks}],
+            )
+            logger.info(f"📢 Sent remediation notice for {info.get('cve')} to {channel}")
+        except Exception as e:
+            logger.error(f"❌ Failed to send remediation notice to {channel}: {e}")
 
     await hooks.emit("patch.remediated", {"remediation": info})
 
@@ -529,7 +639,12 @@ def _run_coro(coro):
 
 @flask_app.get("/health")
 def health():
-    return jsonify(status="ok", reviewers=len(PR_REVIEWERS), approvers=len(DEPLOY_APPROVERS))
+    return jsonify(
+        status="ok",
+        reviewers=len(PR_REVIEWERS),
+        approvers=len(DEPLOY_APPROVERS),
+        notify_recipients=len(CUSTOMER_CHANNELS),
+    )
 
 
 @flask_app.post("/trigger/pr-approval")
@@ -589,6 +704,7 @@ async def main():
     logger.info("🚀 Starting AegisZero Slackbot in Socket Mode...")
     logger.info(f"👥 PR reviewers (set 1): {PR_REVIEWERS or '[]'}")
     logger.info(f"👥 Deploy approvers (set 2): {DEPLOY_APPROVERS or '[]'}")
+    logger.info(f"📢 Remediation recipients (customers + judges): {CUSTOMER_CHANNELS or '[]'}")
 
     try:
         logger.info("🔌 Connecting to Slack...")
