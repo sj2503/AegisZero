@@ -1,0 +1,11 @@
+flask>=3.0
+flask-cors>=4.0
+python-dotenv>=1.0
+httpx>=0.27
+# For real PAN-OS MCP tool calls (clients/mcp.py). Optional: if absent, MCP
+# calls are emulated and phases fall back to demo behavior.
+fastmcp>=4.0.0
+# For the in-process slackbot integration (Socket Mode). Optional: only needed
+# when ENABLE_SLACK=1. Same deps as backend/slackbot.
+slack_bolt>=1.18
+aiohttp>=3.9
