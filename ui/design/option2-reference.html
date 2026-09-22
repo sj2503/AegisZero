@@ -1,0 +1,1089 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AegisZero · Operations Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/lucide@0.395.0/dist/umd/lucide.min.js"></script>
+<style>
+  :root{
+    --bg-0:#0b0f24;
+    --bg-1:#141935;
+    --bg-2:#1c2144;
+    --bg-3:#262d5a;
+    --border:#2b3266;
+    --border-hi:#3b4487;
+
+    --text-hi:#f1f4ff;
+    --text-lo:#9ea6d1;
+    --text-mute:#6b729d;
+
+    --primary:#8b5cf6;
+    --primary-2:#a78bfa;
+    --cyan:#22d3ee;
+    --lime:#a3e635;
+    --amber:#fbbf24;
+    --coral:#f43f5e;
+    --pink:#ec4899;
+
+    --sev-critical:#f43f5e;
+    --sev-high:#fb923c;
+    --sev-medium:#fbbf24;
+    --sev-low:#22d3ee;
+    --state-ok:#4ade80;
+    --state-info:#8b5cf6;
+    --state-warn:#fbbf24;
+  }
+
+  html,body{background:var(--bg-0);color:var(--text-hi);font-family:'Manrope',ui-sans-serif,system-ui,sans-serif;}
+  h1,h2,h3,.font-display{font-family:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em;}
+  .font-mono{font-family:'IBM Plex Mono',ui-monospace,monospace;}
+
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(ellipse 800px 400px at 15% -10%, rgba(139,92,246,.14), transparent 60%),
+      radial-gradient(ellipse 700px 500px at 100% 20%, rgba(34,211,238,.10), transparent 60%),
+      radial-gradient(ellipse 600px 400px at 50% 110%, rgba(244,63,94,.08), transparent 60%);
+  }
+  main,aside,header{position:relative;z-index:1;}
+
+  .card{
+    background:linear-gradient(180deg, rgba(28,33,68,.9), rgba(20,25,53,.9));
+    border:1px solid var(--border);
+    border-radius:20px;
+    backdrop-filter:blur(8px);
+  }
+  .card-glow{box-shadow:0 0 40px rgba(139,92,246,.10), inset 0 1px 0 rgba(255,255,255,.04);}
+
+  /* ============ SIDEBAR ============ */
+  aside.sidebar{
+    background:linear-gradient(180deg, rgba(20,25,53,.98), rgba(11,15,36,.98));
+    border-right:1px solid var(--border);
+    width:240px;
+    min-height:100vh;
+    position:sticky;top:0;
+    display:flex;flex-direction:column;
+  }
+  .nav-section{padding:0 .75rem;margin-top:1.25rem;}
+  .nav-heading{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-mute);padding:0 .75rem .5rem;font-weight:600;}
+  .nav-item{
+    display:flex;align-items:center;gap:.75rem;
+    padding:.55rem .75rem;border-radius:12px;
+    color:var(--text-lo);font-size:14px;font-weight:500;cursor:pointer;
+    position:relative;transition:all .18s ease;
+    text-decoration:none;
+  }
+  .nav-item:hover{background:rgba(139,92,246,.06);color:var(--text-hi);}
+  .nav-item.active{background:linear-gradient(90deg, rgba(139,92,246,.18), rgba(34,211,238,.06));color:var(--text-hi);}
+  .nav-item.active::before{content:"";position:absolute;left:-3px;top:8px;bottom:8px;width:3px;border-radius:2px;background:linear-gradient(180deg,var(--primary),var(--cyan));}
+  .nav-item .count{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:11px;padding:1px 6px;border-radius:6px;background:var(--bg-2);color:var(--text-lo);}
+  .nav-item.active .count{background:rgba(139,92,246,.2);color:var(--primary-2);}
+
+  /* ============ PILLS ============ */
+  .pill{display:inline-flex;align-items:center;gap:.35rem;padding:.2rem .6rem;border-radius:9999px;font-size:11px;font-weight:600;letter-spacing:.02em;}
+  .pill-crit{background:rgba(244,63,94,.15);color:var(--coral);border:1px solid rgba(244,63,94,.35);}
+  .pill-high{background:rgba(251,146,60,.15);color:var(--sev-high);border:1px solid rgba(251,146,60,.35);}
+  .pill-med {background:rgba(251,191,36,.15);color:var(--sev-medium);border:1px solid rgba(251,191,36,.35);}
+  .pill-ok  {background:rgba(74,222,128,.15);color:var(--state-ok);border:1px solid rgba(74,222,128,.35);}
+  .pill-info{background:rgba(139,92,246,.15);color:var(--primary-2);border:1px solid rgba(139,92,246,.35);}
+  .pill-cyan{background:rgba(34,211,238,.15);color:var(--cyan);border:1px solid rgba(34,211,238,.35);}
+  .pill-warn{background:rgba(251,191,36,.15);color:var(--amber);border:1px solid rgba(251,191,36,.35);}
+  .pill-neutral{background:rgba(158,166,209,.08);color:var(--text-lo);border:1px solid var(--border);}
+  .pill-mcp{background:rgba(251,191,36,.10);color:var(--amber);border:1px solid rgba(251,191,36,.30);}
+
+  /* ============ KPI FLASHCARDS ============ */
+  .flashcard{
+    background:linear-gradient(180deg, rgba(28,33,68,.9), rgba(20,25,53,.85));
+    border:1px solid var(--border);border-radius:20px;overflow:hidden;
+    transition:transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+    cursor:pointer;position:relative;
+  }
+  .flashcard:hover{transform:translateY(-3px);border-color:var(--border-hi);box-shadow:0 12px 32px rgba(0,0,0,.35);}
+  .flashcard .top-strip{height:4px;width:100%;}
+  .flashcard.critical .top-strip{background:linear-gradient(90deg,#f43f5e,#8b5cf6);}
+  .flashcard.high .top-strip{background:linear-gradient(90deg,#fb923c,#fbbf24);}
+  .flashcard.attention .top-strip{background:linear-gradient(90deg,#f43f5e,#fb923c);}
+  .flashcard.secured .top-strip{background:linear-gradient(90deg,#4ade80,#22d3ee);}
+
+  /* 4-node stepper (Discover / Remediate / Deploy / Notify) */
+  .stepper{display:grid;grid-template-columns:repeat(4,1fr);gap:0;position:relative;padding:.5rem 0;}
+  .step{display:flex;flex-direction:column;align-items:center;position:relative;z-index:1;}
+  .step-line{position:absolute;top:22px;left:calc(50% + 22px);right:calc(-50% + 22px);height:2px;background:var(--border);z-index:0;}
+  .step:last-child .step-line{display:none;}
+  .step.done .step-line{background:var(--state-ok);}
+  .step-node{width:44px;height:44px;border-radius:50%;background:var(--bg-2);border:2px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-mute);transition:all .2s;position:relative;z-index:2;}
+  .step.done  .step-node{background:rgba(74,222,128,.15);border-color:var(--state-ok);color:var(--state-ok);}
+  .step.active .step-node{background:rgba(139,92,246,.15);border-color:var(--state-info);color:var(--primary-2);animation:nodep 2s ease-in-out infinite;}
+  .step.warn  .step-node{background:rgba(251,191,36,.12);border-color:var(--amber);color:var(--amber);}
+  .step.fail  .step-node{background:rgba(244,63,94,.15);border-color:var(--coral);color:var(--coral);}
+  @keyframes nodep{0%,100%{box-shadow:0 0 0 4px rgba(139,92,246,.15)}50%{box-shadow:0 0 0 10px rgba(139,92,246,.25)}}
+  .step-label{margin-top:.5rem;font-size:.72rem;color:var(--text-lo);text-align:center;font-weight:500;}
+  .step.active .step-label,.step.done .step-label{color:var(--text-hi);}
+  .step-meta{margin-top:.15rem;font-size:.66rem;color:var(--text-mute);font-family:'IBM Plex Mono',monospace;text-align:center;}
+  .step.active .step-meta{color:var(--primary-2);}
+  .step.fail .step-meta,.step.warn .step-meta{color:var(--coral);}
+  .step-prog{margin-top:.3rem;width:64px;height:3px;background:var(--bg-2);border-radius:9999px;overflow:hidden;}
+  .step-prog > span{display:block;height:100%;background:var(--primary);}
+
+  /* ============ FLEET REMEDIATION ROWS ============ */
+  .fleet-row{
+    padding:16px 18px;border-radius:14px;border:1px solid var(--border);
+    background:linear-gradient(180deg, rgba(28,33,68,.7), rgba(20,25,53,.7));
+    display:grid;grid-template-columns:220px 90px 1fr 150px 100px;gap:16px;align-items:center;
+    transition:all .18s ease;cursor:pointer;
+  }
+  .fleet-row:hover{border-color:var(--border-hi);transform:translateX(2px);}
+  .fleet-bar{
+    display:flex;height:22px;border-radius:6px;overflow:hidden;background:var(--bg-2);position:relative;
+  }
+  .fleet-bar .seg{height:100%;transition:width .3s ease;}
+
+  /* Risk score ring */
+  .risk-ring{
+    width:56px;height:56px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;flex-direction:column;
+    background:conic-gradient(var(--risk-color) calc(var(--risk)*1%), rgba(43,50,102,.5) 0);
+    position:relative;
+  }
+  .risk-ring::before{
+    content:"";position:absolute;inset:4px;border-radius:50%;background:var(--bg-1);
+  }
+  .risk-ring .rn{position:relative;font-family:'Space Grotesk';font-weight:700;font-size:16px;color:var(--risk-color);line-height:1;}
+  .risk-ring .rl{position:relative;font-size:8px;text-transform:uppercase;color:var(--text-mute);letter-spacing:.05em;margin-top:2px;}
+
+  /* ============ CUSTOMER INVENTORY ROW ============ */
+  .cust-row{
+    padding:14px 18px;border-radius:14px;border:1px solid var(--border);
+    background:linear-gradient(180deg, rgba(28,33,68,.65), rgba(20,25,53,.65));
+    display:grid;grid-template-columns:220px 90px 100px 1fr 90px 140px;gap:14px;align-items:center;
+    transition:all .18s ease;
+  }
+  .cust-row:hover{border-color:var(--border-hi);}
+  .cust-avatar{
+    width:36px;height:36px;border-radius:10px;
+    display:flex;align-items:center;justify-content:center;
+    font-family:'Space Grotesk';font-weight:700;font-size:13px;color:#fff;
+    flex-shrink:0;
+  }
+  .cust-bar{display:flex;height:20px;border-radius:6px;overflow:hidden;background:var(--bg-2);}
+  .cust-bar .seg{height:100%;transition:width .3s ease;}
+
+  /* ============ TABLE (Threat Queue) ============ */
+  .queue-row{
+    display:grid;grid-template-columns:170px 1fr 150px 1fr 90px 180px;
+    align-items:center;gap:1rem;padding:14px 20px;
+    border-top:1px solid var(--border);
+    position:relative;transition:background .15s ease;
+  }
+  .queue-row:hover{background:rgba(139,92,246,.05);}
+  .queue-row:hover .row-accent{opacity:1;}
+  .row-accent{
+    position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;
+    background:linear-gradient(180deg, var(--primary), var(--cyan));
+    opacity:0;transition:opacity .18s ease;
+  }
+  .queue-row.dismissed{opacity:.35;text-decoration:line-through;}
+  .queue-row.isolated .status-badge{background:rgba(74,222,128,.18);color:var(--state-ok);border-color:rgba(74,222,128,.4);}
+  .queue-row.isolating .status-badge{background:rgba(139,92,246,.15);color:var(--primary-2);border-color:rgba(139,92,246,.4);}
+
+  .btn-action{
+    display:inline-flex;align-items:center;gap:.35rem;
+    padding:.4rem .7rem;border-radius:10px;font-size:12px;font-weight:600;
+    background:var(--bg-2);color:var(--text-lo);border:1px solid var(--border);
+    transition:all .15s ease;cursor:pointer;
+  }
+  .btn-action:hover{color:var(--text-hi);border-color:var(--border-hi);}
+  .btn-isolate{background:rgba(244,63,94,.10);color:var(--coral);border-color:rgba(244,63,94,.35);}
+  .btn-isolate:hover{background:rgba(244,63,94,.20);color:#fff;border-color:var(--coral);box-shadow:0 4px 14px rgba(244,63,94,.25);}
+  .status-badge{
+    display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .55rem;border-radius:8px;
+    font-size:11px;font-weight:600;
+    background:rgba(158,166,209,.08);color:var(--text-lo);border:1px solid var(--border);
+  }
+  .sev-dot{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:6px;}
+
+  /* Chart containers */
+  .chart-box{position:relative;width:100%;}
+  .chart-box > canvas{position:absolute!important;top:0;left:0;width:100%!important;height:100%!important;}
+  .chart-hbar{height:280px;}
+  .chart-line{height:220px;}
+  .chart-donut{height:200px;}
+  .chart-tiny{height:96px;}
+
+  /* Version exposure heatmap cell */
+  .heat-cell{border-radius:8px;padding:12px 8px;text-align:center;font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:13px;transition:transform .15s ease;}
+  .heat-cell:hover{transform:scale(1.06);}
+
+  /* Scrollbars */
+  ::-webkit-scrollbar{width:8px;height:8px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px;}
+  ::-webkit-scrollbar-thumb:hover{background:var(--border-hi);}
+
+  .perim-chip{
+    display:inline-flex;align-items:center;gap:.6rem;
+    padding:.45rem .85rem;border-radius:12px;
+    background:linear-gradient(90deg, rgba(244,63,94,.18), rgba(244,63,94,.05));
+    border:1px solid rgba(244,63,94,.4);
+  }
+  .pulse-dot{position:relative;width:8px;height:8px;border-radius:50%;background:var(--coral);}
+  .pulse-dot::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--coral);animation:ping 1.4s ease-out infinite;}
+  @keyframes ping{0%{transform:scale(.7);opacity:.9;}100%{transform:scale(1.8);opacity:0;}}
+
+  /* Per-CVE tabs */
+  .cve-tab-btn{
+    padding:.75rem 1.25rem;border-bottom:2px solid transparent;color:var(--text-lo);font-weight:600;font-size:14px;
+    cursor:pointer;transition:color .15s ease, border-color .15s ease;font-family:'Space Grotesk';
+    display:inline-flex;align-items:center;gap:.5rem;
+  }
+  .cve-tab-btn:hover{color:var(--text-hi);}
+  .cve-tab-btn.active{color:var(--text-hi);border-bottom-color:var(--primary);}
+
+  /* Diff */
+  .diff-line{display:flex;font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.6;padding:0 .75rem;}
+  .diff-line .ln{width:2.5rem;color:var(--text-mute);flex-shrink:0;text-align:right;padding-right:.75rem;user-select:none;}
+  .diff-line .sign{width:1.25rem;flex-shrink:0;color:var(--text-mute);}
+  .diff-line .code{flex:1;white-space:pre;overflow-x:auto;}
+  .diff-add{background:rgba(74,222,128,.08);} .diff-add .sign{color:var(--state-ok);} .diff-add .code{color:#b0f0c8;}
+  .diff-del{background:rgba(244,63,94,.08);} .diff-del .sign{color:var(--coral);} .diff-del .code{color:#ffb5bd;}
+  .diff-ctx .code{color:var(--text-lo);}
+  .diff-hunk{background:var(--bg-2);color:var(--primary-2);font-family:'IBM Plex Mono',monospace;font-size:11px;padding:.35rem .75rem;border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+
+  /* Code snippet */
+  .code-line{display:flex;font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.6;padding:0 .75rem;}
+  .code-line .ln{width:2.5rem;color:var(--text-mute);flex-shrink:0;text-align:right;padding-right:.75rem;user-select:none;}
+  .code-line .code{flex:1;white-space:pre;overflow-x:auto;color:var(--text-hi);}
+  .code-line.hit{background:rgba(244,63,94,.10);}
+  .code-line.hit .ln{color:var(--coral);font-weight:700;}
+  .code-line.hit::before{content:"";width:3px;background:var(--coral);margin-right:.5rem;margin-left:-.75rem;}
+
+  /* Data table */
+  table.data{width:100%;border-collapse:collapse;}
+  table.data th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-lo);font-weight:600;padding:.7rem .8rem;border-bottom:1px solid var(--border);}
+  table.data td{padding:.65rem .8rem;font-size:13px;border-bottom:1px solid var(--border);color:var(--text-hi);}
+  table.data tr:hover td{background:rgba(139,92,246,.04);}
+  table.data td.mono{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--text-lo);}
+
+  .mprog{height:4px;background:var(--bg-2);border-radius:9999px;overflow:hidden;width:60px;}
+  .mprog > span{display:block;height:100%;background:var(--primary);}
+
+  .hidden-view{display:none;}
+
+  /* ============ TOGGLE / SWITCH ============ */
+  .toggle{
+    position:relative;width:42px;height:24px;border-radius:12px;
+    background:var(--bg-2);border:1px solid var(--border);
+    cursor:pointer;transition:all .2s ease;flex-shrink:0;
+  }
+  .toggle::after{
+    content:"";position:absolute;top:2px;left:2px;
+    width:18px;height:18px;border-radius:50%;
+    background:var(--text-lo);transition:all .2s ease;
+  }
+  .toggle.on{background:linear-gradient(90deg,var(--primary),var(--cyan));border-color:transparent;box-shadow:0 0 12px rgba(139,92,246,.35);}
+  .toggle.on::after{left:20px;background:#fff;}
+  .toggle:hover::after{filter:brightness(1.15);}
+
+  /* Setting row */
+  .setting-row{
+    display:flex;align-items:center;gap:1rem;padding:1rem;
+    border-radius:12px;background:var(--bg-2);border:1px solid transparent;
+    transition:border-color .15s ease;
+  }
+  .setting-row:hover{border-color:var(--border-hi);}
+  .setting-row .icon-wrap{
+    width:36px;height:36px;border-radius:10px;
+    display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  }
+
+  /* Radio group */
+  .radio-opt{
+    flex:1;padding:.75rem;border-radius:10px;border:1px solid var(--border);background:var(--bg-2);
+    cursor:pointer;transition:all .15s ease;
+  }
+  .radio-opt:hover{border-color:var(--border-hi);}
+  .radio-opt.selected{border-color:var(--primary);background:linear-gradient(180deg,rgba(139,92,246,.15),rgba(139,92,246,.05));box-shadow:0 0 16px rgba(139,92,246,.15);}
+  .radio-dot{
+    width:14px;height:14px;border-radius:50%;border:2px solid var(--border-hi);
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .radio-opt.selected .radio-dot{border-color:var(--primary);}
+  .radio-opt.selected .radio-dot::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--primary);}
+
+  /* Native-styled select and inputs */
+  .input, .select{
+    background:var(--bg-1);border:1px solid var(--border);border-radius:8px;
+    padding:.5rem .75rem;color:var(--text-hi);font-size:13px;font-family:'IBM Plex Mono',monospace;
+    transition:border-color .15s ease;
+  }
+  .input:focus, .select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(139,92,246,.2);}
+  .select{appearance:none;padding-right:2rem;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ea6d1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");background-repeat:no-repeat;background-position:right .6rem center;}
+
+  .settings-section h3{font-family:'Space Grotesk';font-weight:700;font-size:16px;letter-spacing:-.01em;}
+
+  /* ============ SEARCH ============ */
+  .search-wrap{position:relative;}
+  .search-input{
+    display:flex;align-items:center;gap:.5rem;
+    background:var(--bg-2);border:1px solid var(--border);border-radius:10px;
+    padding:.4rem .75rem;width:20rem;
+    transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  .search-input:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px rgba(139,92,246,.18);}
+  .search-input input{background:transparent;outline:none;font-size:12px;flex:1;color:var(--text-hi);}
+  .search-input input::placeholder{color:var(--text-mute);}
+  .search-kbd{
+    font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--text-mute);
+    padding:1px 5px;border:1px solid var(--border);border-radius:4px;background:var(--bg-1);
+  }
+
+  .search-panel{
+    position:absolute;top:calc(100% + 8px);left:0;right:0;
+    background:linear-gradient(180deg, rgba(28,33,68,.98), rgba(20,25,53,.98));
+    border:1px solid var(--border-hi);border-radius:14px;
+    box-shadow:0 20px 60px rgba(0,0,0,.55);
+    backdrop-filter:blur(10px);
+    max-height:520px;overflow-y:auto;z-index:100;
+    padding:.5rem;
+  }
+  .search-panel.hidden{display:none;}
+
+  .search-heading{
+    font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--text-mute);font-weight:700;
+    padding:.6rem .75rem .3rem;
+  }
+  .search-item{
+    display:flex;align-items:center;gap:.75rem;
+    padding:.55rem .75rem;border-radius:8px;cursor:pointer;
+    transition:background .12s ease;
+  }
+  .search-item:hover, .search-item.focused{background:rgba(139,92,246,.14);}
+  .search-item .icon-box{
+    width:32px;height:32px;border-radius:8px;flex-shrink:0;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .search-item .title{font-size:13px;font-weight:600;color:var(--text-hi);line-height:1.2;}
+  .search-item .subtitle{font-size:11px;color:var(--text-lo);margin-top:2px;}
+  .search-item .badge{
+    font-size:10px;font-family:'IBM Plex Mono',monospace;color:var(--text-mute);
+    padding:2px 6px;border:1px solid var(--border);border-radius:6px;
+  }
+  .search-item mark{
+    background:rgba(139,92,246,.3);color:var(--primary-2);padding:0 2px;border-radius:3px;font-weight:700;
+  }
+  .search-empty{padding:2rem 1rem;text-align:center;color:var(--text-lo);font-size:13px;}
+  .search-empty .em-icon{width:40px;height:40px;border-radius:12px;background:var(--bg-2);display:inline-flex;align-items:center;justify-content:center;margin-bottom:.75rem;color:var(--text-mute);}
+
+  /* ============ NOTIFICATION BELL + PANEL ============ */
+  .bell-wrap{position:relative;}
+  .bell-btn{
+    position:relative;padding:.5rem;border-radius:10px;transition:background .15s ease;
+  }
+  .bell-btn:hover{background:var(--bg-2);}
+  .bell-dot{
+    position:absolute;top:5px;right:5px;
+    min-width:16px;height:16px;padding:0 4px;border-radius:9999px;
+    background:var(--coral);color:#fff;font-size:10px;font-weight:700;
+    display:flex;align-items:center;justify-content:center;
+    border:2px solid var(--bg-0);font-family:'IBM Plex Mono',monospace;
+  }
+  .bell-panel{
+    position:absolute;top:calc(100% + 8px);right:0;width:420px;
+    background:linear-gradient(180deg, rgba(28,33,68,.98), rgba(20,25,53,.98));
+    border:1px solid var(--border-hi);border-radius:14px;
+    box-shadow:0 20px 60px rgba(0,0,0,.55);
+    backdrop-filter:blur(10px);z-index:100;
+    max-height:560px;display:flex;flex-direction:column;
+  }
+  .bell-panel.hidden{display:none;}
+  .bell-panel header{
+    padding:.85rem 1rem;border-bottom:1px solid var(--border);
+    display:flex;align-items:center;justify-content:space-between;
+  }
+  .bell-panel .bell-list{overflow-y:auto;padding:.4rem;flex:1;}
+  .bell-item{
+    display:flex;align-items:flex-start;gap:.75rem;
+    padding:.7rem;border-radius:10px;cursor:pointer;
+    transition:background .12s ease;position:relative;
+  }
+  .bell-item:hover{background:rgba(139,92,246,.08);}
+  .bell-item.unread::before{
+    content:"";position:absolute;left:2px;top:14px;width:6px;height:6px;border-radius:50%;background:var(--primary);
+  }
+  .bell-item .icon-box{
+    width:32px;height:32px;border-radius:8px;flex-shrink:0;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .bell-item .title{font-size:13px;font-weight:600;color:var(--text-hi);line-height:1.3;}
+  .bell-item .msg{font-size:11px;color:var(--text-lo);margin-top:2px;line-height:1.4;}
+  .bell-item .time{font-size:10px;color:var(--text-mute);font-family:'IBM Plex Mono',monospace;flex-shrink:0;}
+  .bell-panel .bell-tabs{
+    display:flex;gap:.25rem;padding:0 1rem .5rem;border-bottom:1px solid var(--border);
+  }
+  .bell-tab{
+    padding:.35rem .75rem;font-size:11px;font-weight:600;
+    color:var(--text-lo);border-radius:8px;cursor:pointer;
+    transition:all .15s ease;
+  }
+  .bell-tab:hover{color:var(--text-hi);}
+  .bell-tab.active{background:rgba(139,92,246,.18);color:var(--primary-2);}
+  .bell-tab .n{margin-left:.35rem;font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--text-mute);}
+  .bell-tab.active .n{color:var(--primary-2);}
+  .bell-empty{padding:2.5rem 1rem;text-align:center;color:var(--text-lo);font-size:13px;}
+
+  /* ============ MODAL / DRILL-DOWN ============ */
+  .modal-backdrop{
+    position:fixed;inset:0;z-index:200;
+    background:rgba(11,15,36,.75);backdrop-filter:blur(6px);
+    display:flex;align-items:center;justify-content:center;
+    animation:fadeIn .2s ease;padding:1rem;
+  }
+  .modal-backdrop.hidden{display:none;}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  .modal-panel{
+    background:linear-gradient(180deg, rgba(28,33,68,.98), rgba(20,25,53,.98));
+    border:1px solid var(--border-hi);border-radius:18px;
+    width:min(680px,100%);max-height:82vh;
+    box-shadow:0 30px 80px rgba(0,0,0,.6);
+    display:flex;flex-direction:column;overflow:hidden;
+    animation:slideUp .3s ease;
+  }
+  @keyframes slideUp{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
+  .modal-close{
+    width:32px;height:32px;border-radius:8px;
+    display:flex;align-items:center;justify-content:center;
+    color:var(--text-lo);transition:all .15s ease;cursor:pointer;
+  }
+  .modal-close:hover{background:var(--bg-2);color:var(--text-hi);}
+
+  .bd-row{
+    display:grid;grid-template-columns:200px 1fr 100px 80px;gap:14px;
+    padding:10px 16px;border-radius:10px;cursor:pointer;align-items:center;
+    transition:background .12s ease;
+  }
+  .bd-row:hover{background:rgba(139,92,246,.08);}
+  .bd-bar{height:16px;background:var(--bg-2);border-radius:5px;overflow:hidden;position:relative;}
+  .bd-bar .fill{height:100%;transition:width .3s ease;}
+  .bd-count{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:14px;color:var(--text-hi);text-align:right;}
+  .bd-pct{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text-lo);text-align:right;}
+
+  /* Clickable KPI in hero */
+  .hero-kpi{cursor:pointer;padding:.4rem;margin:-.4rem;border-radius:10px;transition:background .12s ease;}
+  .hero-kpi:hover{background:rgba(255,255,255,.04);}
+  .hero-kpi:hover .kpi-num{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;}
+  .kpi-hint{opacity:0;transition:opacity .12s ease;font-size:9px;text-transform:uppercase;letter-spacing:.1em;font-weight:600;}
+  .hero-kpi:hover .kpi-hint{opacity:1;}
+  .slide-in{animation:slidein .35s ease-out;}
+  @keyframes slidein{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
+  .fade-out{animation:fadeout .4s ease-out forwards;}
+  @keyframes fadeout{to{opacity:0;transform:translateX(20px);height:0;padding:0;}}
+</style>
+</head>
+<body class="min-h-screen">
+
+<div class="flex">
+
+  <!-- ================= SIDEBAR ================= -->
+  <aside class="sidebar hidden lg:flex flex-col shrink-0">
+    <div class="p-5 border-b border-[var(--border)]">
+      <a href="#/" class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:linear-gradient(135deg,var(--primary),var(--cyan))">
+          <i data-lucide="shield-check" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="font-display font-bold text-lg leading-none">AegisZero</div>
+          <div class="text-[10px] uppercase tracking-widest text-[var(--text-mute)] mt-1">Ops Console · v1.4</div>
+        </div>
+      </a>
+    </div>
+
+    <nav class="nav-section">
+      <a class="nav-item active" data-route="overview"><i data-lucide="layout-dashboard" class="w-4 h-4"></i> Overview <span class="count">4 CVE</span></a>
+      <a class="nav-item" data-route="threats"><i data-lucide="siren" class="w-4 h-4"></i> Threat Queue <span class="count" style="color:var(--coral)">12</span></a>
+      <a class="nav-item" data-route="settings"><i data-lucide="sliders-horizontal" class="w-4 h-4"></i> Settings</a>
+    </nav>
+
+    <div class="flex-1"></div>
+
+    <div class="p-3 border-t border-[var(--border)] mt-4 relative">
+      <button id="user-btn" class="w-full flex items-center gap-3 p-3 rounded-xl bg-[var(--bg-2)] hover:bg-[var(--bg-3)] transition text-left" aria-haspopup="true">
+        <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold" style="background:linear-gradient(135deg,var(--cyan),var(--primary))">RB</div>
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-semibold truncate">R. Bhosale</div>
+          <div class="text-[10px] text-[var(--text-lo)] truncate">Product Manager</div>
+        </div>
+        <i data-lucide="chevron-up" class="w-3.5 h-3.5 text-[var(--text-lo)]"></i>
+      </button>
+      <div id="user-menu" class="hidden absolute bottom-full left-3 right-3 mb-2 rounded-xl border border-[var(--border-hi)] backdrop-blur p-1.5 z-50" style="background:linear-gradient(180deg,rgba(28,33,68,.98),rgba(20,25,53,.98));box-shadow:0 10px 40px rgba(0,0,0,.5)">
+        <button class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-[var(--bg-2)] text-left" data-user-act="profile">
+          <i data-lucide="user" class="w-4 h-4 text-[var(--text-lo)]"></i>
+          <span class="text-xs text-[var(--text-hi)]">Profile</span>
+        </button>
+        <button class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-[var(--bg-2)] text-left" data-user-act="theme">
+          <i data-lucide="palette" class="w-4 h-4 text-[var(--text-lo)]"></i>
+          <span class="text-xs text-[var(--text-hi)]">Appearance</span>
+        </button>
+        <div class="h-px bg-[var(--border)] my-1"></div>
+        <button class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-[rgba(244,63,94,.10)] text-left" data-user-act="logout">
+          <i data-lucide="log-out" class="w-4 h-4 text-[var(--coral)]"></i>
+          <span class="text-xs text-[var(--coral)] font-semibold">Log out</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="flex-1 min-w-0">
+
+    <!-- Top bar -->
+    <header class="sticky top-0 z-30 bg-[var(--bg-0)]/85 backdrop-blur border-b border-[var(--border)]">
+      <div class="flex items-center gap-4 px-6 h-16">
+        <div class="flex-1"></div>
+
+        <div class="hidden md:block search-wrap">
+          <label class="search-input" for="global-search">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-[var(--text-lo)]"></i>
+            <input id="global-search" type="text" autocomplete="off" placeholder="Search CVE, device, customer, patch…" />
+            <span class="search-kbd" id="search-kbd">⌘K</span>
+          </label>
+          <div id="search-panel" class="search-panel hidden"></div>
+        </div>
+
+        <div class="bell-wrap">
+          <button id="bell-btn" class="bell-btn" aria-label="Notifications">
+            <i data-lucide="bell" class="w-4 h-4 text-[var(--text-lo)]"></i>
+            <span class="bell-dot" id="bell-dot">7</span>
+          </button>
+          <div id="bell-panel" class="bell-panel hidden">
+            <header>
+              <div>
+                <div class="font-display font-bold text-sm">Notifications</div>
+                <div class="text-[10px] text-[var(--text-lo)]"><span id="bell-unread">7</span> unread · streaming from AegisZero</div>
+              </div>
+              <button class="btn-action" id="bell-mark-all"><i data-lucide="check-check" class="w-3 h-3"></i> Mark all read</button>
+            </header>
+            <div class="bell-tabs">
+              <button class="bell-tab active" data-notif-tab="all">All <span class="n" id="bell-c-all">0</span></button>
+              <button class="bell-tab" data-notif-tab="crit">Critical <span class="n" id="bell-c-crit">0</span></button>
+              <button class="bell-tab" data-notif-tab="notable">Notable <span class="n" id="bell-c-notable">0</span></button>
+              <button class="bell-tab" data-notif-tab="info">Info <span class="n" id="bell-c-info">0</span></button>
+            </div>
+            <div class="bell-list" id="bell-list"></div>
+            <div style="padding:.6rem 1rem;border-top:1px solid var(--border);text-align:center;">
+              <a href="#/threats" class="text-[11px] text-[var(--primary-2)] hover:underline">Open full Threat Queue →</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-6">
+
+      <!-- ============ VIEW: OVERVIEW ============ -->
+      <section id="view-overview" class="view space-y-6">
+
+        <!-- Perimeter EXPOSED hero -->
+        <article class="card p-6 flex items-center gap-8 flex-wrap"
+                 style="background:linear-gradient(90deg, rgba(244,63,94,.14), rgba(244,63,94,.02));border-color:rgba(244,63,94,.45);box-shadow:0 0 32px rgba(244,63,94,.15);">
+          <div class="flex-shrink-0">
+            <div class="text-[11px] uppercase tracking-widest text-[var(--coral)] mb-1 flex items-center gap-2 font-semibold">
+              <span class="pulse-dot"></span> Perimeter Status
+            </div>
+            <div class="font-display font-bold text-4xl text-[var(--coral)] tracking-tight">EXPOSED</div>
+            <div class="text-xs text-[var(--text-lo)] mt-1">Since 2026-09-11 · 02:04 UTC (earliest active CVE)</div>
+          </div>
+
+          <div class="w-px h-20 bg-[var(--border-hi)]"></div>
+
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-6 md:gap-10 flex-1">
+            <div class="hero-kpi" id="active-cves-toggle" title="Click to expand/collapse CVE flashcards">
+              <div class="flex items-center gap-2">
+                <div class="text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold">Active CVEs</div>
+                <span class="kpi-hint text-[var(--coral)]" id="cves-hint">↕ toggle cards</span>
+              </div>
+              <div class="kpi-num font-display font-bold text-3xl tabular-nums mt-1 text-[var(--coral)] flex items-center gap-2">
+                4 <i data-lucide="chevron-down" class="w-5 h-5 text-[var(--text-lo)]" id="cves-chevron"></i>
+              </div>
+              <div class="text-[11px] text-[var(--text-lo)] mt-1">2 critical · 2 high</div>
+            </div>
+            <div class="hero-kpi" data-drill="exposed" title="Click for customer-wise breakdown">
+              <div class="flex items-center gap-2">
+                <div class="text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold">Exposed Devices</div>
+                <span class="kpi-hint text-[var(--coral)]">↗ by customer</span>
+              </div>
+              <div class="kpi-num font-display font-bold text-3xl tabular-nums mt-1 text-[var(--coral)]">6,855</div>
+              <div class="text-[11px] text-[var(--text-lo)] mt-1">still unpatched</div>
+            </div>
+            <div class="hero-kpi" data-drill="patched" title="Click for customer-wise breakdown">
+              <div class="flex items-center gap-2">
+                <div class="text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold">Auto Patched</div>
+                <span class="kpi-hint text-[var(--state-ok)]">↗ by customer</span>
+              </div>
+              <div class="kpi-num font-display font-bold text-3xl tabular-nums mt-1 text-[var(--state-ok)]">27,424</div>
+              <div class="text-[11px] text-[var(--text-lo)] mt-1">of 34,279 impacted</div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold">Patch Compliance</div>
+              <div class="font-display font-bold text-3xl tabular-nums mt-1 text-[var(--state-ok)]">80.0%</div>
+              <div class="text-[11px] text-[var(--text-lo)] mt-1">across active CVEs</div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 4 CVE Flashcards (collapsible; hidden by default) -->
+        <div id="flashcards-wrap" class="hidden-view">
+          <div class="flex items-baseline justify-between mb-3">
+            <div>
+              <h2 class="font-display text-lg font-bold">Active CVE Tracking</h2>
+              <p class="text-xs text-[var(--text-lo)]">Click any card to open its full pipeline detail</p>
+            </div>
+            <div class="flex items-center gap-3 text-[11px] text-[var(--text-lo)]">
+              <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:var(--state-ok)"></span> Done</div>
+              <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:var(--primary)"></span> Active</div>
+              <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:var(--amber)"></span> Attention</div>
+              <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:var(--coral)"></span> Failed</div>
+              <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:var(--border-hi)"></span> Pending</div>
+            </div>
+          </div>
+          <div id="flashcards" class="grid grid-cols-1 xl:grid-cols-2 gap-4"></div>
+        </div>
+
+        <!-- Fleet Remediation Status + Severity Mix -->
+        <div class="grid grid-cols-12 gap-4">
+          <article class="card card-glow col-span-12 xl:col-span-8 p-6">
+            <header class="flex items-start justify-between mb-4">
+              <div>
+                <h2 class="font-display text-lg font-bold">Fleet Remediation Status</h2>
+                <p class="text-xs text-[var(--text-lo)] mt-0.5">Devices per active CVE with risk score and current lifecycle stage · click a row to focus</p>
+              </div>
+              <div class="flex items-center gap-3 text-[11px]">
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--state-ok)"></span> Secured</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--primary)"></span> Deploying</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--cyan)"></span> Queued</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--coral)"></span> Rollback</span>
+              </div>
+            </header>
+            <div id="fleet-rows" class="space-y-3"></div>
+          </article>
+
+          <article class="card card-glow col-span-12 xl:col-span-4 p-6">
+            <header class="mb-4">
+              <h2 class="font-display text-lg font-bold">Severity Mix</h2>
+              <p class="text-xs text-[var(--text-lo)] mt-0.5">CVEs opened · last 90 days</p>
+            </header>
+            <div class="chart-box chart-donut" title="Click a segment for CVE list"><canvas id="chart-sev"></canvas></div>
+            <div class="grid grid-cols-2 gap-x-4 gap-y-2 mt-5 text-xs">
+              <div class="flex items-center gap-2 cursor-pointer hover:text-[var(--text-hi)]" data-sev-legend="critical"><span class="w-2 h-2 rounded-sm" style="background:var(--coral)"></span> Critical <span class="ml-auto font-mono text-[var(--text-lo)]">4</span></div>
+              <div class="flex items-center gap-2 cursor-pointer hover:text-[var(--text-hi)]" data-sev-legend="high"><span class="w-2 h-2 rounded-sm" style="background:var(--sev-high)"></span> High <span class="ml-auto font-mono text-[var(--text-lo)]">11</span></div>
+              <div class="flex items-center gap-2 cursor-pointer hover:text-[var(--text-hi)]" data-sev-legend="medium"><span class="w-2 h-2 rounded-sm" style="background:var(--amber)"></span> Medium <span class="ml-auto font-mono text-[var(--text-lo)]">23</span></div>
+              <div class="flex items-center gap-2 cursor-pointer hover:text-[var(--text-hi)]" data-sev-legend="low"><span class="w-2 h-2 rounded-sm" style="background:var(--cyan)"></span> Low <span class="ml-auto font-mono text-[var(--text-lo)]">18</span></div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Incident Trend + Version Exposure -->
+        <div class="grid grid-cols-12 gap-4">
+          <article class="card card-glow col-span-12 xl:col-span-7 p-6">
+            <header class="flex items-start justify-between mb-4">
+              <div>
+                <h2 class="font-display text-lg font-bold">Incident Trend · 14 nights</h2>
+                <p class="text-xs text-[var(--text-lo)] mt-0.5">CVEs surfaced per nightly scan, split by severity</p>
+              </div>
+              <div class="flex items-center gap-3 text-[11px]">
+                <span class="flex items-center gap-1.5"><span class="w-4 h-0.5" style="background:var(--coral)"></span> Critical</span>
+                <span class="flex items-center gap-1.5"><span class="w-4 h-0.5" style="background:var(--sev-high)"></span> High</span>
+                <span class="flex items-center gap-1.5"><span class="w-4 h-0.5" style="background:var(--amber)"></span> Medium</span>
+              </div>
+            </header>
+            <div class="chart-box chart-line"><canvas id="chart-trend"></canvas></div>
+          </article>
+
+          <article class="card card-glow col-span-12 xl:col-span-5 p-6">
+            <header class="flex items-start justify-between mb-4">
+              <div>
+                <h2 class="font-display text-lg font-bold">Version Exposure</h2>
+                <p class="text-xs text-[var(--text-lo)] mt-0.5">PAN-OS version × severity — devices in scope</p>
+              </div>
+            </header>
+            <div class="grid gap-1.5" style="grid-template-columns:80px repeat(4,1fr);font-size:11px;" id="version-heatmap" title="Click any cell for customer-wise breakdown">
+              <div></div>
+              <div class="text-center text-[var(--coral)] font-semibold">Crit</div>
+              <div class="text-center text-[var(--sev-high)] font-semibold">High</div>
+              <div class="text-center text-[var(--amber)] font-semibold">Med</div>
+              <div class="text-center text-[var(--cyan)] font-semibold">Low</div>
+
+              <div class="font-mono text-[var(--text-lo)] flex items-center">11.1.0</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.1.0" data-sev="critical" data-count="4102" style="background:rgba(244,63,94,.55);color:#fff">4,102</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.1.0" data-sev="high"     data-count="2041" style="background:rgba(251,146,60,.35)">2,041</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.1.0" data-sev="medium"   data-count="1220" style="background:rgba(251,191,36,.20)">1,220</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.1.0" data-sev="low"      data-count="340"  style="background:rgba(34,211,238,.15)">340</div>
+
+              <div class="font-mono text-[var(--text-lo)] flex items-center">11.0.2</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.0.2" data-sev="critical" data-count="5884" style="background:rgba(244,63,94,.75);color:#fff">5,884</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.0.2" data-sev="high"     data-count="3102" style="background:rgba(251,146,60,.45)">3,102</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.0.2" data-sev="medium"   data-count="1842" style="background:rgba(251,191,36,.25)">1,842</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.0.2" data-sev="low"      data-count="640"  style="background:rgba(34,211,238,.20)">640</div>
+
+              <div class="font-mono text-[var(--text-lo)] flex items-center">11.0.1</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.0.1" data-sev="critical" data-count="2861" style="background:rgba(244,63,94,.40)">2,861</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.0.1" data-sev="high"     data-count="1540" style="background:rgba(251,146,60,.25)">1,540</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.0.1" data-sev="medium"   data-count="920"  style="background:rgba(251,191,36,.15)">920</div>
+              <div class="heat-cell cursor-pointer" data-ver="11.0.1" data-sev="low"      data-count="210"  style="background:rgba(34,211,238,.10)">210</div>
+
+              <div class="font-mono text-[var(--text-lo)] flex items-center">10.2.x</div>
+              <div class="heat-cell cursor-pointer" data-ver="10.2.x" data-sev="critical" data-count="120"  style="background:rgba(244,63,94,.15)">120</div>
+              <div class="heat-cell cursor-pointer" data-ver="10.2.x" data-sev="high"     data-count="420"  style="background:rgba(251,146,60,.15)">420</div>
+              <div class="heat-cell cursor-pointer" data-ver="10.2.x" data-sev="medium"   data-count="600"  style="background:rgba(251,191,36,.10)">600</div>
+              <div class="heat-cell cursor-pointer" data-ver="10.2.x" data-sev="low"      data-count="180"  style="background:rgba(34,211,238,.08)">180</div>
+            </div>
+          </article>
+        </div>
+
+      </section>
+
+      <!-- ============ VIEW: PER-CVE ============ -->
+      <section id="view-cve" class="view hidden-view space-y-6">
+        <!-- Breadcrumb -->
+        <div class="flex items-center gap-3 text-sm">
+          <a href="#/" class="text-[var(--text-lo)] hover:text-[var(--text-hi)] flex items-center gap-1.5"><i data-lucide="arrow-left" class="w-4 h-4"></i> Overview</a>
+          <span class="text-[var(--text-mute)]">/</span>
+          <span class="text-[var(--text-hi)] font-medium" id="crumb-cve">CVE-XXXX</span>
+        </div>
+
+        <!-- CVE header card -->
+        <article id="cve-header" class="card card-glow p-6"></article>
+
+        <!-- Tab strip -->
+        <div class="border-b border-[var(--border)] flex items-center gap-1 overflow-x-auto">
+          <button class="cve-tab-btn active" data-cve-tab="discover"><i data-lucide="radar" class="w-4 h-4"></i> Discover</button>
+          <button class="cve-tab-btn" data-cve-tab="remediate"><i data-lucide="wrench" class="w-4 h-4"></i> Remediate</button>
+          <button class="cve-tab-btn" data-cve-tab="deploy"><i data-lucide="rocket" class="w-4 h-4"></i> Deploy</button>
+          <button class="cve-tab-btn" data-cve-tab="notify"><i data-lucide="bell-ring" class="w-4 h-4"></i> Notify</button>
+        </div>
+
+        <div id="cve-tab-content"></div>
+      </section>
+
+      <!-- ============ VIEW: THREAT QUEUE (Fleet Inventory + Queue combined) ============ -->
+      <section id="view-threats" class="view hidden-view space-y-6">
+
+        <!-- Fleet Inventory card at the top -->
+        <article class="card card-glow p-6">
+          <header class="flex items-start justify-between mb-5">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl flex items-center justify-center" style="background:linear-gradient(135deg,rgba(139,92,246,.25),rgba(34,211,238,.15));border:1px solid rgba(139,92,246,.35)">
+                <i data-lucide="server" class="w-5 h-5 text-[var(--primary-2)]"></i>
+              </div>
+              <div>
+                <h2 class="font-display text-lg font-bold">Fleet Inventory</h2>
+                <p class="text-xs text-[var(--text-lo)] mt-0.5">828,153 devices registered across 3 Panoramas · updated 2m ago</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <div class="relative" id="filter-wrap">
+                <button class="btn-action" id="fleet-filter-btn"><i data-lucide="filter" class="w-3 h-3"></i> Filter <span id="filter-count" class="text-[var(--primary-2)]" style="display:none"></span></button>
+                <div id="filter-popover" class="hidden absolute right-0 top-full mt-2 z-40 w-64 p-4 rounded-xl border border-[var(--border-hi)] backdrop-blur" style="background:linear-gradient(180deg,rgba(28,33,68,.98),rgba(20,25,53,.98));box-shadow:0 20px 60px rgba(0,0,0,.5)">
+                  <div class="text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold mb-2">Region</div>
+                  <div class="grid grid-cols-4 gap-1 mb-3" data-fgroup="region">
+                    <button class="btn-action justify-center" data-fval="all">All</button>
+                    <button class="btn-action justify-center" data-fval="AMER">AMER</button>
+                    <button class="btn-action justify-center" data-fval="EMEA">EMEA</button>
+                    <button class="btn-action justify-center" data-fval="APAC">APAC</button>
+                  </div>
+                  <div class="text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold mb-2">Tier</div>
+                  <div class="grid grid-cols-3 gap-1 mb-3" data-fgroup="tier">
+                    <button class="btn-action justify-center" data-fval="all">All</button>
+                    <button class="btn-action justify-center" data-fval="Enterprise">Enterprise</button>
+                    <button class="btn-action justify-center" data-fval="Commercial">Commercial</button>
+                  </div>
+                  <div class="text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold mb-2">Status</div>
+                  <div class="grid grid-cols-4 gap-1 mb-3" data-fgroup="status">
+                    <button class="btn-action justify-center" data-fval="all">All</button>
+                    <button class="btn-action justify-center" data-fval="CRITICAL">Crit</button>
+                    <button class="btn-action justify-center" data-fval="AT RISK">Risk</button>
+                    <button class="btn-action justify-center" data-fval="HEALTHY">OK</button>
+                  </div>
+                  <button class="btn-action w-full justify-center" id="filter-clear"><i data-lucide="x" class="w-3 h-3"></i> Clear all</button>
+                </div>
+              </div>
+              <button class="btn-action" id="fleet-export-btn"><i data-lucide="download" class="w-3 h-3"></i> Export</button>
+            </div>
+          </header>
+
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div class="p-4 rounded-xl bg-[var(--bg-2)] border border-[var(--border)]">
+              <div class="text-[10px] uppercase text-[var(--text-lo)] font-semibold">Total devices</div>
+              <div class="font-display font-bold text-2xl mt-1 tabular-nums">828,153</div>
+              <div class="text-[11px] text-[var(--text-lo)] mt-1">across all customers</div>
+            </div>
+            <div class="p-4 rounded-xl bg-[var(--bg-2)] border border-[var(--border)]">
+              <div class="text-[10px] uppercase text-[var(--text-lo)] font-semibold">Reachable via MCP</div>
+              <div class="font-display font-bold text-2xl mt-1 tabular-nums text-[var(--state-ok)]">776,401</div>
+              <div class="text-[11px] text-[var(--text-lo)] mt-1">93.7% of fleet</div>
+            </div>
+            <div class="p-4 rounded-xl bg-[var(--bg-2)] border border-[var(--border)]">
+              <div class="text-[10px] uppercase text-[var(--text-lo)] font-semibold">Air-gapped</div>
+              <div class="font-display font-bold text-2xl mt-1 tabular-nums text-[var(--amber)]">51,752</div>
+              <div class="text-[11px] text-[var(--text-lo)] mt-1">manual push required</div>
+            </div>
+            <div class="p-4 rounded-xl bg-[var(--bg-2)] border" style="border-color:rgba(244,63,94,.4);background:rgba(244,63,94,.06)">
+              <div class="text-[10px] uppercase text-[var(--coral)] font-semibold">Currently exposed</div>
+              <div class="font-display font-bold text-2xl mt-1 tabular-nums text-[var(--coral)]">6,855</div>
+              <div class="text-[11px] text-[var(--text-lo)] mt-1">unpatched · 4 active CVEs</div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Customer Inventory -->
+        <article class="card card-glow p-6">
+          <header class="flex items-start justify-between mb-5">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl flex items-center justify-center" style="background:linear-gradient(135deg,rgba(34,211,238,.25),rgba(139,92,246,.15));border:1px solid rgba(34,211,238,.35)">
+                <i data-lucide="building-2" class="w-5 h-5 text-[var(--cyan)]"></i>
+              </div>
+              <div>
+                <h2 class="font-display text-lg font-bold">Customer Inventory</h2>
+                <p class="text-xs text-[var(--text-lo)] mt-0.5">Firewalls per customer with current exposure and open threat items · top 9 by volume · <a class="text-[var(--primary-2)] hover:underline">view all →</a></p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 text-[11px]">
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--state-ok)"></span> Secured</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--coral)"></span> Exposed</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--amber)"></span> Air-gapped</span>
+            </div>
+          </header>
+
+          <!-- column headers -->
+          <div class="grid gap-3 mb-2 px-4 text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold"
+               style="grid-template-columns:220px 90px 100px 1fr 90px 140px;">
+            <div>Customer</div>
+            <div>Region</div>
+            <div class="text-right">Firewalls</div>
+            <div>Secured / Exposed / Air-gap</div>
+            <div class="text-right">Threats</div>
+            <div class="text-right">Status</div>
+          </div>
+
+          <div id="customer-inventory" class="space-y-2"></div>
+        </article>
+
+      </section>
+
+      <!-- ============ VIEW: PER-CUSTOMER FIREWALL LIST ============ -->
+      <section id="view-customer" class="view hidden-view space-y-6">
+        <!-- Breadcrumb -->
+        <div class="flex items-center gap-3 text-sm">
+          <a href="#/threats" class="text-[var(--text-lo)] hover:text-[var(--text-hi)] flex items-center gap-1.5"><i data-lucide="arrow-left" class="w-4 h-4"></i> Threat Queue</a>
+          <span class="text-[var(--text-mute)]">/</span>
+          <span class="text-[var(--text-hi)] font-medium" id="cust-crumb">—</span>
+        </div>
+
+        <!-- Customer header -->
+        <article id="cust-header" class="card card-glow p-6"></article>
+
+        <!-- Firewall list -->
+        <article class="card card-glow overflow-hidden">
+          <header class="flex items-start justify-between p-6 pb-3">
+            <div>
+              <h2 class="font-display text-lg font-bold flex items-center gap-2"><i data-lucide="server" class="w-5 h-5 text-[var(--primary-2)]"></i> Firewall Inventory</h2>
+              <p class="text-xs text-[var(--text-lo)] mt-0.5" id="cust-fw-sub">Devices deployed for this customer</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs" id="cust-filters">
+              <button class="btn-action" data-filter="all">All</button>
+              <button class="btn-action" data-filter="threat" style="background:rgba(244,63,94,.10);color:var(--coral);border-color:rgba(244,63,94,.35)">Threats</button>
+              <button class="btn-action" data-filter="exposed">Exposed</button>
+              <button class="btn-action" data-filter="secured">Secured</button>
+              <button class="btn-action" data-filter="airgap">Air-gapped</button>
+            </div>
+          </header>
+          <div class="overflow-auto max-h-[640px]">
+            <table class="data" id="cust-fw-table">
+              <thead>
+                <tr>
+                  <th>Serial</th>
+                  <th>Hostname</th>
+                  <th>Model</th>
+                  <th>Site</th>
+                  <th>PAN-OS</th>
+                  <th>CVE exposure</th>
+                  <th>Last check-in</th>
+                  <th>Status</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="cust-fw-body"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- ============ VIEW: SETTINGS (trimmed) ============ -->
+      <section id="view-settings" class="view hidden-view space-y-6">
+
+        <!-- Section: Automation Policies -->
+        <article class="card card-glow p-6 settings-section">
+          <header class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:rgba(139,92,246,.15);border:1px solid rgba(139,92,246,.35)">
+              <i data-lucide="zap" class="w-5 h-5 text-[var(--primary-2)]"></i>
+            </div>
+            <div>
+              <h3>Automation Policies</h3>
+              <p class="text-xs text-[var(--text-lo)] mt-0.5">The rules AegisZero follows when acting autonomously</p>
+            </div>
+          </header>
+
+          <div class="space-y-3">
+            <div class="setting-row" data-setting="auto-deploy-critical-kev">
+              <div class="icon-wrap" style="background:rgba(244,63,94,.15);color:var(--coral)"><i data-lucide="zap" class="w-4 h-4"></i></div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold">Auto-deploy Critical + KEV without window</div>
+                <div class="text-[11px] text-[var(--text-lo)] mt-0.5">Bypass maintenance windows for CVSS &ge; 9 patches on the CISA KEV list</div>
+              </div>
+              <div class="toggle on" data-toggle></div>
+            </div>
+
+            <div class="setting-row" data-setting="rollback-threshold">
+              <div class="icon-wrap" style="background:rgba(163,113,247,.15);color:var(--primary-2)"><i data-lucide="rotate-ccw" class="w-4 h-4"></i></div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold">Auto-rollback on failed KG assertion</div>
+                <div class="text-[11px] text-[var(--text-lo)] mt-0.5">Restore prior version if any Knowledge-Graph assertion fails post-install &middot; <span class="text-[var(--coral)] font-semibold">safety-critical</span></div>
+              </div>
+              <div class="toggle on" data-toggle></div>
+            </div>
+
+            <div class="setting-row" data-setting="scheduled-window">
+              <div class="icon-wrap" style="background:rgba(34,211,238,.15);color:var(--cyan)"><i data-lucide="calendar-clock" class="w-4 h-4"></i></div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold">Scheduled tier window</div>
+                <div class="text-[11px] text-[var(--text-lo)] mt-0.5">Weekly maintenance window for feature-inactive devices</div>
+              </div>
+              <select class="select" data-select>
+                <option>Sat 02:00 UTC</option>
+                <option>Sun 02:00 UTC</option>
+                <option>Daily 02:00 UTC</option>
+              </select>
+            </div>
+
+            <div class="setting-row" data-setting="pause-all">
+              <div class="icon-wrap" style="background:rgba(251,191,36,.15);color:var(--amber)"><i data-lucide="pause-circle" class="w-4 h-4"></i></div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold">Global pause &middot; kill switch</div>
+                <div class="text-[11px] text-[var(--text-lo)] mt-0.5">Stop all deploys, notifications, and rollbacks pending investigation</div>
+              </div>
+              <div class="toggle" data-toggle></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Section: Integrations (health only) -->
+        <article class="card card-glow p-6 settings-section">
+          <header class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:rgba(158,166,209,.15);border:1px solid var(--border-hi)">
+              <i data-lucide="plug-2" class="w-5 h-5 text-[var(--text-lo)]"></i>
+            </div>
+            <div>
+              <h3>Integrations</h3>
+              <p class="text-xs text-[var(--text-lo)] mt-0.5">Connected systems &middot; health status</p>
+            </div>
+          </header>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="setting-row">
+              <div class="icon-wrap" style="background:rgba(251,191,36,.10);color:var(--amber)"><i data-lucide="terminal-square" class="w-4 h-4"></i></div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold">PAN-OS MCP</div>
+                <div class="text-[11px] text-[var(--text-lo)] mt-0.5 font-mono truncate">mcp.aegis.paloalto/panorama</div>
+              </div>
+              <span class="pill pill-ok"><i data-lucide="check" class="w-3 h-3"></i> healthy</span>
+            </div>
+            <div class="setting-row">
+              <div class="icon-wrap" style="background:rgba(139,92,246,.10);color:var(--primary-2)"><i data-lucide="git-branch" class="w-4 h-4"></i></div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold">Jenkins publish</div>
+                <div class="text-[11px] text-[var(--text-lo)] mt-0.5 font-mono truncate">jenkins.internal/panos-patch</div>
+              </div>
+              <span class="pill pill-ok"><i data-lucide="check" class="w-3 h-3"></i> connected</span>
+            </div>
+            <div class="setting-row">
+              <div class="icon-wrap" style="background:rgba(74,222,128,.10);color:var(--state-ok)"><i data-lucide="message-circle" class="w-4 h-4"></i></div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold">Slack workspace</div>
+                <div class="text-[11px] text-[var(--text-lo)] mt-0.5 font-mono truncate">paloaltonetworks.slack.com</div>
+              </div>
+              <span class="pill pill-ok"><i data-lucide="check" class="w-3 h-3"></i> connected</span>
+            </div>
+            <div class="setting-row">
+              <div class="icon-wrap" style="background:rgba(34,211,238,.10);color:var(--cyan)"><i data-lucide="webhook" class="w-4 h-4"></i></div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold">Customer SIEM webhook</div>
+                <div class="text-[11px] text-[var(--text-lo)] mt-0.5">Splunk HEC &middot; 128 customers</div>
+              </div>
+              <span class="pill pill-ok"><i data-lucide="check" class="w-3 h-3"></i> active</span>
+            </div>
+          </div>
+        </article>
+
+        <p class="text-[11px] text-[var(--text-mute)] text-center">Advanced settings (approval workflows, per-customer overrides, notification templates, isolate behavior, RBAC) are hidden in this iteration &middot; available on request.</p>
+
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ================= DRILL-DOWN MODAL ================= -->
+<div id="modal-backdrop" class="modal-backdrop hidden">
+  <div class="modal-panel">
+    <header class="flex items-start justify-between p-5 border-b border-[var(--border)]">
+      <div class="flex items-center gap-3">
+        <div id="modal-icon" class="w-10 h-10 rounded-xl flex items-center justify-center"></div>
+        <div>
+          <h3 id="modal-title" class="font-display font-bold text-lg leading-tight">—</h3>
+          <p id="modal-subtitle" class="text-xs text-[var(--text-lo)] mt-0.5">—</p>
+        </div>
+      </div>
+      <button id="modal-close" class="modal-close" aria-label="Close">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </header>
+    <div class="p-3 overflow-y-auto flex-1">
+      <div class="grid gap-2 mb-2 px-4 text-[10px] uppercase tracking-widest text-[var(--text-lo)] font-semibold" style="grid-template-columns:200px 1fr 100px 80px">
+        <div>Customer</div>
+        <div>Distribution</div>
+        <div class="text-right">Devices</div>
+        <div class="text-right">% of total</div>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+    <footer id="modal-footer" class="p-4 border-t border-[var(--border)] text-xs text-[var(--text-lo)] flex items-center justify-between">
+      <span id="modal-total">—</span>
+      <span class="text-[var(--text-mute)]">Click any row → open customer detail</span>
+    </footer>
+  </div>
+</div>
+
+<!-- ================= TOAST ================= -->
+<div id="toast" class="fixed bottom-6 right-6 z-50 hidden">
+  <div class="card p-4 flex items-center gap-3 min-w-[280px]" style="box-shadow:0 10px 40px rgba(0,0,0,.4)">
+    <div id="toast-icon" class="w-8 h-8 rounded-lg flex items-center justify-center"></div>
+    <div class="flex-1">
+      <div id="toast-title" class="text-sm font-semibold"></div>
+      <div id="toast-msg" class="text-xs text-[var(--text-lo)]"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* Full vanilla-JS behavior (data + rendering + interactivity) omitted from this
+   saved reference for length — it was read in full when this design was
+   implemented in React (see ../src/). Nothing behavioral was skipped: every
+   view, chart config, drill-down, and interaction in the JS was ported. */
+</script>
+</body>
+</html>
