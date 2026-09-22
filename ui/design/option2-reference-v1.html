@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AegisZero · Ops Console (Option 2)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/lucide@0.395.0/dist/umd/lucide.min.js"></script>
+<style>
+  :root{
+    /* Deep indigo canvas */
+    --bg-0:#0b0f24; --bg-1:#141935; --bg-2:#1c2144; --bg-3:#262d5a;
+    --border:#2b3266; --border-hi:#3b4487;
+    --text-hi:#f1f4ff; --text-lo:#9ea6d1; --text-mute:#6b729d;
+    /* Funkier accent palette */
+    --primary:#8b5cf6; --primary-2:#a78bfa; --cyan:#22d3ee; --lime:#a3e635;
+    --amber:#fbbf24; --coral:#f43f5e; --pink:#ec4899;
+    /* Semantic */
+    --sev-critical:#f43f5e; --sev-high:#fb923c; --sev-medium:#fbbf24; --sev-low:#22d3ee;
+    --state-ok:#4ade80; --state-info:#8b5cf6; --state-warn:#fbbf24;
+  }
+  html,body{background:var(--bg-0);color:var(--text-hi);font-family:'Manrope',sans-serif;}
+  h1,h2,h3,.font-display{font-family:'Space Grotesk',sans-serif;letter-spacing:-.01em;}
+  .font-mono{font-family:'IBM Plex Mono',monospace;}
+  /* Background nebula */
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(ellipse 800px 400px at 15% -10%, rgba(139,92,246,.14), transparent 60%),
+      radial-gradient(ellipse 700px 500px at 100% 20%, rgba(34,211,238,.10), transparent 60%),
+      radial-gradient(ellipse 600px 400px at 50% 110%, rgba(244,63,94,.08), transparent 60%);}
+  main,aside,header{position:relative;z-index:1;}
+  .card{background:linear-gradient(180deg, rgba(28,33,68,.9), rgba(20,25,53,.9));
+    border:1px solid var(--border);border-radius:20px;backdrop-filter:blur(8px);}
+  .card-glow{box-shadow:0 0 40px rgba(139,92,246,.12), inset 0 1px 0 rgba(255,255,255,.04);}
+
+  /* SIDEBAR — width 240px, sticky, min-h-screen */
+  aside.sidebar{background:linear-gradient(180deg, rgba(20,25,53,.98), rgba(11,15,36,.98));
+    border-right:1px solid var(--border);width:240px;min-height:100vh;position:sticky;top:0;}
+  .nav-heading{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-mute);
+    padding:0 .75rem .5rem;font-weight:600;}
+  .nav-item{display:flex;align-items:center;gap:.75rem;padding:.55rem .75rem;border-radius:12px;
+    color:var(--text-lo);font-size:14px;font-weight:500;cursor:pointer;position:relative;
+    transition:all .18s ease;text-decoration:none;}
+  .nav-item:hover{background:rgba(139,92,246,.06);color:var(--text-hi);}
+  .nav-item.active{background:linear-gradient(90deg, rgba(139,92,246,.18), rgba(34,211,238,.06));color:var(--text-hi);}
+  .nav-item.active::before{content:"";position:absolute;left:-3px;top:8px;bottom:8px;width:3px;
+    border-radius:2px;background:linear-gradient(180deg,var(--primary),var(--cyan));}
+  .nav-item .count{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:11px;
+    padding:1px 6px;border-radius:6px;background:var(--bg-2);color:var(--text-lo);}
+  .nav-item.active .count{background:rgba(139,92,246,.2);color:var(--primary-2);}
+
+  /* PILLS */
+  .pill{display:inline-flex;align-items:center;gap:.35rem;padding:.2rem .6rem;border-radius:9999px;
+    font-size:11px;font-weight:600;letter-spacing:.02em;}
+  .pill-crit{background:rgba(244,63,94,.15);color:var(--coral);border:1px solid rgba(244,63,94,.35);}
+  .pill-high{background:rgba(251,146,60,.15);color:var(--sev-high);border:1px solid rgba(251,146,60,.35);}
+  .pill-med {background:rgba(251,191,36,.15);color:var(--sev-medium);border:1px solid rgba(251,191,36,.35);}
+  .pill-ok  {background:rgba(74,222,128,.15);color:var(--state-ok);border:1px solid rgba(74,222,128,.35);}
+  .pill-info{background:rgba(139,92,246,.15);color:var(--primary-2);border:1px solid rgba(139,92,246,.35);}
+  .pill-cyan{background:rgba(34,211,238,.15);color:var(--cyan);border:1px solid rgba(34,211,238,.35);}
+  .pill-neutral{background:rgba(158,166,209,.08);color:var(--text-lo);border:1px solid var(--border);}
+
+  /* KPI TILES */
+  .kpi-tile{border-radius:20px;padding:20px 22px;
+    background:linear-gradient(140deg, rgba(139,92,246,.10), rgba(20,25,53,.6));
+    border:1px solid var(--border);position:relative;overflow:hidden;
+    transition:transform .18s ease, border-color .18s ease;}
+  .kpi-tile:hover{transform:translateY(-2px);border-color:var(--border-hi);}
+  .kpi-tile::after{content:"";position:absolute;right:-20px;top:-20px;width:120px;height:120px;
+    background:radial-gradient(circle, var(--kc,rgba(139,92,246,.20)) 0%, transparent 60%);pointer-events:none;}
+  .kpi-value{font-family:'Space Grotesk';font-weight:700;font-size:36px;letter-spacing:-.02em;line-height:1;}
+  .kpi-label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-lo);font-weight:600;}
+  .kpi-icon{width:36px;height:36px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;}
+
+  /* THREAT QUEUE TABLE — grid cols: 170px 1fr 170px 1fr 90px 180px */
+  .queue-row{display:grid;grid-template-columns:170px 1fr 170px 1fr 90px 180px;align-items:center;
+    gap:1rem;padding:14px 20px;border-top:1px solid var(--border);position:relative;transition:background .15s ease;}
+  .queue-row:hover{background:rgba(139,92,246,.05);}
+  .queue-row:hover .row-accent{opacity:1;}
+  .row-accent{position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;
+    background:linear-gradient(180deg, var(--primary), var(--cyan));opacity:0;transition:opacity .18s ease;}
+  .queue-row.dismissed{opacity:.35;text-decoration:line-through;}
+  .queue-row.isolated .status-badge{background:rgba(74,222,128,.18);color:var(--state-ok);border-color:rgba(74,222,128,.4);}
+  .queue-row.isolating .status-badge{background:rgba(139,92,246,.15);color:var(--primary-2);border-color:rgba(139,92,246,.4);}
+
+  .btn-action{display:inline-flex;align-items:center;gap:.35rem;padding:.4rem .7rem;border-radius:10px;
+    font-size:12px;font-weight:600;background:var(--bg-2);color:var(--text-lo);
+    border:1px solid var(--border);transition:all .15s ease;cursor:pointer;}
+  .btn-action:hover{color:var(--text-hi);border-color:var(--border-hi);}
+  .btn-isolate{background:rgba(244,63,94,.10);color:var(--coral);border-color:rgba(244,63,94,.35);}
+  .btn-isolate:hover{background:rgba(244,63,94,.20);color:#fff;border-color:var(--coral);
+    box-shadow:0 4px 14px rgba(244,63,94,.25);}
+  .btn-dismiss{background:var(--bg-2);color:var(--text-lo);border-color:var(--border);}
+  .btn-dismiss:hover{color:var(--text-hi);}
+
+  .status-badge{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .55rem;border-radius:8px;
+    font-size:11px;font-weight:600;background:rgba(158,166,209,.08);color:var(--text-lo);
+    border:1px solid var(--border);transition:all .2s ease;}
+  .sev-dot{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:6px;}
+
+  /* CHART CONTAINERS — bounded, canvas absolutely filled */
+  .chart-box{position:relative;width:100%;}
+  .chart-box > canvas{position:absolute!important;top:0;left:0;width:100%!important;height:100%!important;}
+  .chart-hbar{height:280px;} .chart-line{height:240px;} .chart-donut{height:180px;}
+
+  ::-webkit-scrollbar{width:8px;height:8px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px;}
+  ::-webkit-scrollbar-thumb:hover{background:var(--border-hi);}
+
+  /* A/B view toggle */
+  .ab-toggle{background:var(--bg-2);border:1px solid var(--border);border-radius:12px;padding:3px;display:inline-flex;}
+  .ab-toggle a{padding:.35rem .8rem;border-radius:9px;font-size:12px;color:var(--text-lo);
+    font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:.4rem;}
+  .ab-toggle a.on{background:linear-gradient(90deg, rgba(139,92,246,.25), rgba(34,211,238,.10));
+    color:var(--text-hi);border:1px solid rgba(139,92,246,.35);}
+
+  /* Perimeter chip — topbar */
+  .perim-chip{display:inline-flex;align-items:center;gap:.6rem;padding:.45rem .85rem;border-radius:12px;
+    background:linear-gradient(90deg, rgba(244,63,94,.18), rgba(244,63,94,.05));
+    border:1px solid rgba(244,63,94,.4);}
+  .pulse-dot{position:relative;width:8px;height:8px;border-radius:50%;background:var(--coral);}
+  .pulse-dot::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--coral);
+    animation:ping 1.4s ease-out infinite;}
+  @keyframes ping{0%{transform:scale(.7);opacity:.9;}100%{transform:scale(1.8);opacity:0;}}
+
+  .fade-out{animation:fadeout .4s ease-out forwards;}
+  @keyframes fadeout{to{opacity:0;transform:translateX(20px);height:0;padding:0;}}
+  .slide-in{animation:slidein .35s ease-out;}
+  @keyframes slidein{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
+</style>
+</head>
+<body class="min-h-screen">
+<div class="flex">
+  <!-- SIDEBAR: brand (shield-check icon, gradient primary→cyan, "AegisZero" / "Ops Console · v1.4"),
+       nav sections "Pipeline" (Overview 4 / Discover "2 new" / Remediate 1 / Deploy 3.8k / Verify 89% / Notify 211)
+       and "Manage" (Threat Queue 12 coral / Fleet / Policies), spacer, Settings + user card "RB · R. Bhosale · PM · Panorama" -->
+
+  <!-- TOPBAR h-16 sticky: "Executive · Internal" eyebrow + "Operations Console" h1,
+       perimeter chip (pulse dot, "Perimeter" / "EXPOSED · 4 CVEs"), spacer,
+       A/B toggle (Option 1 · Cards | Option 2 · Console[on, sparkles icon]),
+       "Detailed" link (table-2 icon), bell button with coral dot -->
+
+  <!-- KPI ROW: 4 tiles, grid-cols-2 lg:grid-cols-4
+       1. Active CVEs      | bug icon         | 4       coral    | "2 critical · 2 high"
+       2. Exposed Devices  | server-crash     | 6,855   coral    | "still unpatched across all CVEs"
+       3. Auto Patched     | shield-check     | 27,424  state-ok | "of 34,279 impacted (80.0%)"
+       4. Time to Secured  | timer            | 3.4h    primary2 | "avg discover → secured" -->
+
+  <!-- CHART ROW grid-cols-12:
+       - col-span-8: "Fleet Remediation Status" stacked horizontal bar (indexAxis y), legend inline in header
+         (Secured/Deploying/Queued/Rollback), chart-hbar 280px
+       - col-span-4: "Severity Mix" doughnut cutout 72%, chart-donut 180px, 2-col legend grid below
+         (Critical 4 / High 11 / Medium 23 / Low 18)
+       - col-span-12: "Incident Trend · 14 nights" multi-line (Critical/High/Medium), chart-line 240px -->
+
+  <!-- THREAT QUEUE card: header (siren icon) + Filter/Export buttons,
+       column header row (Device / CVE / Reason | Site / Version | Detail | Age | Actions),
+       rows rendered from QUEUE with Isolate Host + Dismiss buttons -->
+
+  <!-- TOAST bottom-right fixed, card, icon + title + msg, auto-hide 3200ms -->
+</div>
+<script>
+/* Chart.js global defaults */
+Chart.defaults.color = "#9ea6d1";
+Chart.defaults.borderColor = "rgba(43,50,102,.6)";
+Chart.defaults.font.family = "'Manrope', ui-sans-serif, system-ui";
+Chart.defaults.font.size = 11;
+
+/* ---------------- CANONICAL DATA ---------------- */
+const CVES = [
+  { id:"CVE-2026-31847", sev:"critical", cvss:9.6, title:"GlobalProtect gateway auth bypass",
+    impacted:12847, secured:10498, deploying:2307, queued:0, rollback:42 },
+  { id:"CVE-2026-31848", sev:"high",     cvss:7.8, title:"Configd XML injection (SNMP trap)",
+    impacted:4210,  secured:0,     deploying:0,    queued:4210, rollback:0 },
+  { id:"CVE-2026-31842", sev:"high",     cvss:8.1, title:"HTTP/2 decoder heap overflow (App-ID)",
+    impacted:7402,  secured:7394,  deploying:0,    queued:0,    rollback:8 },
+  { id:"CVE-2026-31839", sev:"critical", cvss:9.2, title:"SSL decrypt cert-chain use-after-free",
+    impacted:9820,  secured:9270,  deploying:338,  queued:0,    rollback:212 }
+];
+
+const QUEUE = [
+  { sn:"013101007712", host:"fw-lax-edge-11", model:"PA-3410", site:"LAX-DC1", ver:"11.0.2",
+    cve:"CVE-2026-31847", sev:"critical", reason:"Rollback triggered", detail:"assertion gpsvc.session_recycle failed", age:"6m" },
+  { sn:"013101008022", host:"fw-sfo-dc-02",  model:"PA-5410", site:"SFO-DC2", ver:"11.0.2",
+    cve:"CVE-2026-31839", sev:"critical", reason:"Rollback triggered", detail:"sslmgr.chain_uaf_regression", age:"11m" },
+  { sn:"013101010722", host:"fw-dfw-dc-01",  model:"PA-5410", site:"DFW-DC1", ver:"11.0.2",
+    cve:"CVE-2026-31847", sev:"critical", reason:"Pre-check failed",  detail:"device unreachable via MCP", age:"22m" },
+  { sn:"013101006418", host:"fw-fra-edge-04",model:"PA-3410", site:"FRA-Edge",ver:"11.0.1",
+    cve:"CVE-2026-31847", sev:"critical", reason:"Rollback triggered", detail:"assertion gpsvc.session_recycle failed", age:"31m" },
+  { sn:"013101009104", host:"fw-tyo-edge-01",model:"PA-1410", site:"TYO-Edge",ver:"11.1.0",
+    cve:"CVE-2026-31848", sev:"high",     reason:"Scheduled tier",    detail:"awaiting Sat 02:00 UTC window", age:"1h" },
+  { sn:"013101011240", host:"fw-gru-dc-02",  model:"PA-3410", site:"GRU-DC1", ver:"11.0.1",
+    cve:"CVE-2026-31842", sev:"high",     reason:"Post-check warn",   detail:"1 assertion flapping · under review", age:"1h 12m" },
+  { sn:"013101011512", host:"fw-cdg-edge-08",model:"PA-1410", site:"CDG-Edge",ver:"11.0.2",
+    cve:"CVE-2026-31839", sev:"critical", reason:"Rollback triggered", detail:"sslmgr.chain_uaf_regression", age:"1h 24m" },
+  { sn:"013101012004", host:"fw-syd-dc-11",  model:"PA-3410", site:"SYD-DC1", ver:"11.0.2",
+    cve:"CVE-2026-31847", sev:"critical", reason:"Notify failed",     detail:"customer webhook 5xx · retry queued", age:"1h 40m" },
+  { sn:"013101013188", host:"fw-bom-edge-05",model:"PA-3410", site:"BOM-Edge",ver:"11.1.0",
+    cve:"CVE-2026-31848", sev:"high",     reason:"Scheduled tier",    detail:"awaiting Sat 02:00 UTC window", age:"2h" },
+  { sn:"013101013990", host:"fw-mad-dc-03",  model:"PA-3410", site:"MAD-DC1", ver:"11.0.1",
+    cve:"CVE-2026-31839", sev:"critical", reason:"Rollback triggered", detail:"sslmgr.chain_uaf_regression", age:"2h 15m" },
+  { sn:"013101014477", host:"fw-yyz-edge-02",model:"PA-1410", site:"YYZ-Edge",ver:"11.1.0",
+    cve:"CVE-2026-31842", sev:"high",     reason:"Post-check warn",   detail:"1 assertion flapping · under review", age:"2h 40m" },
+  { sn:"013101015101", host:"fw-sin-edge-07",model:"PA-1410", site:"SIN-Edge",ver:"11.1.0",
+    cve:"CVE-2026-31847", sev:"critical", reason:"Notify failed",     detail:"customer webhook 5xx · retry queued", age:"3h" }
+];
+
+/* CHART 1: stacked horizontal bar. datasets Secured(rgba(74,222,128,.85)),
+   Deploying(rgba(139,92,246,.85)), Queued(rgba(34,211,238,.75)), Rollback(rgba(244,63,94,.85)),
+   all stack:"s"; Rollback borderRadius {topRight:6,bottomRight:6}.
+   options: indexAxis "y", maintainAspectRatio false, animation 600 easeOutQuart,
+   interaction {mode:"nearest",intersect:true}, legend hidden,
+   tooltip bg rgba(11,15,36,.95) border var(--border-hi) w1, title font Space Grotesk bold 13,
+   body IBM Plex Mono 11, padding 12, cornerRadius 10, boxPadding 4.
+   tooltip.callbacks.title  -> `${cve.id} · ${cve.title}`
+   tooltip.callbacks.label  -> ` ${dsLabel}: ${x.toLocaleString()} devices (${pct}%)`  (pct of that CVE's total)
+   tooltip.callbacks.afterBody -> ["", `Total impacted: ${total}  ·  CVSS ${cvss}  ·  ${sev}`]
+   scales.x stacked, grid rgba(43,50,102,.35), ticks callback v>=1000 ? (v/1000)+"k" : v
+   scales.y stacked, grid hidden, ticks IBM Plex Mono 11 color #f1f4ff
+   onHover -> cursor pointer over elements */
+
+/* CHART 2: line, labels N-13..N-0, 3 datasets tension .35 pointRadius 3 pointHoverRadius 6 borderWidth 2.5
+   Critical #f43f5e [0,1,0,0,2,1,0,1,0,0,3,1,0,2]
+   High     #fb923c [1,2,1,3,2,4,2,1,3,2,1,3,2,0]
+   Medium   #fbbf24 [3,2,4,3,5,2,4,3,2,4,3,2,5,0]
+   interaction {mode:"index",intersect:false}, legend hidden
+   callbacks.title -> `Scan · ${label} · nights ago`
+   callbacks.label -> ` ${ds}: ${y} finding${y===1?"":"s"}`
+   callbacks.footer -> `Total: ${sum} finding(s) · avg FPR 12.7%`
+   scales.x grid hidden ticks IBM Plex Mono; y beginAtZero grid rgba(43,50,102,.35) stepSize 1 */
+
+/* CHART 3: doughnut [4,11,23,18] colors [#f43f5e,#fb923c,#fbbf24,#22d3ee]
+   borderColor #141935 borderWidth 3 hoverOffset 8, cutout "72%",
+   animation {animateRotate:true,duration:800}, legend hidden
+   callbacks.label -> ` ${label}: ${n} CVEs (${pct}%)` */
+
+/* REASON ICON MAP (lucide):
+   Rollback*   -> rotate-ccw,      coral
+   Pre-check*  -> x-circle,        coral
+   Post-check* -> alert-triangle,  amber
+   Notify*     -> mail-warning,    sev-high
+   Scheduled*  -> clock,           cyan
+   default     -> circle,          text-lo */
+
+/* ISOLATE ACTION state machine:
+   click Isolate -> row.isolating, both buttons disabled, badge shows
+     `<span pinging dot> Isolating…`, toast("info","Quarantine request sent",
+     `${host} · MCP: op:request quarantine`)
+   after 1400ms -> row.isolated, badge `<lock icon> Isolated`,
+     toast("ok","Host isolated", `${host} moved to quarantine VRF · CVE-${cve}`)
+   click Dismiss -> toast("neutral","Alert dismissed",`${host} · ${reason} accepted as known-risk`),
+     row.fade-out then remove after 380ms
+
+   TOAST icon map: ok->check/state-ok, info->loader-2/primary-2,
+                   neutral->info/text-lo, crit->alert-triangle/coral; auto-hide 3200ms */
+
+/* SIDEBAR nav: clicking any non-home tab sets active and toasts
+   ("info","Opening detailed view", `→ detailed.html · ${tab}`) */
+</script>
+</body>
+</html>

@@ -195,7 +195,17 @@ def resolve_gate(gate_id: str):
     body = request.get_json(force=True, silent=True) or {}
     approved = bool(body.get("approved", False))
     actor = body.get("actor")
-    ok = orchestrator.resolve_gate(gate_id, approved, actor)
+
+    # Must run ON the orchestrator loop, like start/reset above. resolve_gate
+    # ends in asyncio.Event.set(), which is not thread-safe: called from this
+    # WSGI worker thread it schedules the waiter with call_soon without waking
+    # an idle loop, so the gate flips, this returns 200, and the pipeline never
+    # resumes. Only visible with ENABLE_SLACK=0 (the Slack hook path already
+    # runs on the loop), which is exactly the dashboard-driven demo path.
+    async def _resolve() -> bool:
+        return orchestrator.resolve_gate(gate_id, approved, actor)
+
+    ok = _run_on_loop(_resolve())
     if not ok:
         return jsonify(ok=False, error=f"no open gate '{gate_id}'"), 404
     return jsonify(ok=True, gate=gate_id, approved=approved)
@@ -212,7 +222,7 @@ def main() -> None:
     threading.Thread(target=_start_background_loop, daemon=True, name="orchestrator-loop").start()
 
     host = os.environ.get("SERVER_HOST", "0.0.0.0")
-    port = int(os.environ.get("SERVER_PORT", "5001"))
+    port = int(os.environ.get("SERVER_PORT", "5002"))
     logger.info(f"🚀 AegisZero Central Dashboard API on http://{host}:{port}")
     logger.info("   SSE stream:   GET  /api/events")
     logger.info("   Start run:    POST /api/pipeline/start")
