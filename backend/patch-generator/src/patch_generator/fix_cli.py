@@ -162,6 +162,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Materialise the whole tree (~9 GB) instead of only the patched directories.",
     )
     behaviour.add_argument(
+        "--no-push",
+        action="store_true",
+        help="Do not push the finished branch. Pushing is the default.",
+    )
+    behaviour.add_argument(
+        "--remote",
+        default="origin",
+        help="Remote to push the branch to. Default: origin.",
+    )
+    behaviour.add_argument(
         "--no-commit",
         action="store_true",
         help="Leave the changes staged but uncommitted on the branch.",
@@ -197,6 +207,7 @@ def _report(result: FixResult, *, quiet: bool) -> None:
         print(f"patch type {result.patchinfo.patch_type}", file=out)
         if result.commit:
             print(f"commit     {result.commit[:12]}", file=out)
+        print(f"pushed     {result.remote + '/' + result.branch if result.pushed else 'no'}", file=out)
         print(f"files      {', '.join(result.changed_files)}", file=out)
         for warning in result.warnings:
             print(f"warning:   {warning}", file=sys.stderr)
@@ -327,6 +338,8 @@ def main(argv: list[str] | None = None) -> int:
             impacts=args.impacts,
             full_checkout=args.full_checkout,
             commit=not args.no_commit,
+            push=not args.no_push,
+            remote=args.remote,
             force=args.force,
             on_stage=on_stage,
         )

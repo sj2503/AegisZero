@@ -43,6 +43,7 @@ STAGE_NAMES = (
     "apply patch",
     "write patchinfo.py",
     "commit changes",
+    "push branch",
 )
 
 
@@ -120,6 +121,8 @@ class FixResult:
     patchinfo: PatchInfo
     diff: str
     commit: str = ""
+    pushed: bool = False
+    remote: str = ""
     warnings: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -134,6 +137,8 @@ class FixResult:
             "patchinfo_path": self.patchinfo_path,
             "patchinfo": self.patchinfo.as_dict(),
             "commit": self.commit,
+            "pushed": self.pushed,
+            "remote": self.remote,
             "diff": self.diff,
             "warnings": self.warnings,
         }
@@ -151,6 +156,15 @@ def _git(repo: Path, *args: str, check: bool = True) -> str:
         detail = (proc.stderr or proc.stdout).strip()
         raise FixError(f"`git {' '.join(args)}` failed: {detail}")
     return proc.stdout
+
+
+def _try_git(repo: Path, *args: str) -> tuple[int, str]:
+    """Run git and return (exit code, combined output) without raising."""
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS,
+    )
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
 def diff_targets(diff: str) -> list[str]:
@@ -215,7 +229,13 @@ def _branch_exists(repo: Path, branch: str) -> bool:
 
 
 def default_branch_name(finding: Finding) -> str:
-    return f"fix/{finding.slug}-{finding.version}"
+    """``fix/<finding>-<version>-<timestamp>``.
+
+    The timestamp makes every run a distinct branch, so re-running a finding
+    does not need --force and successive attempts can be compared side by side.
+    """
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    return f"fix/{finding.slug}-{finding.version}-{stamp}"
 
 
 def remove_worktree(repo: Path, worktree: Path) -> None:
@@ -253,6 +273,8 @@ def apply_fix(
     impacts: list[str] | None = None,
     full_checkout: bool = False,
     commit: bool = True,
+    push: bool = True,
+    remote: str = "origin",
     force: bool = False,
     on_stage: StageHook | None = None,
     fix_generator: FixGenerator | None = None,
@@ -273,6 +295,9 @@ def apply_fix(
             a scanner's suggested fix can be wrong or stale.
         use_report_patch: apply the report's patch verbatim instead of
             generating one. Fails if the report supplies none.
+        push: push the finished branch to ``remote``. On by default; a branch
+            nobody can see is of little use to a reviewer.
+        remote: the git remote to push to.
     """
     repo = Path(repo).expanduser().resolve()
     _assert_git_repo(repo)
@@ -366,8 +391,11 @@ def apply_fix(
             remove_worktree(repo, held)
         _git(repo, "branch", "-D", branch)
 
+    # Derived from the branch, so the two stay in lockstep: the branch name
+    # carries a timestamp to keep runs distinct, and a worktree path without it
+    # would collide on the second run and defeat that.
     worktree = Path(
-        worktree_dir or repo.parent / ".patchgen-worktrees" / f"{finding.slug}-{finding.version}"
+        worktree_dir or repo.parent / ".patchgen-worktrees" / branch.replace("/", "-")
     ).expanduser().resolve()
     if worktree.exists():
         if not force:
@@ -452,6 +480,27 @@ def apply_fix(
         if False:
             pass
 
+        pushed = False
+        with _stage(on_stage, "push branch", branch) as st:
+            if not commit:
+                st.detail = "skipped — nothing committed to push (--no-commit)"
+            elif not push:
+                st.detail = "skipped (--no-push)"
+            else:
+                st.note(f"pushing {branch} to {remote}")
+                # A push failure must not discard the work: the branch and its
+                # commit already exist locally and can be pushed by hand.
+                code, out = _try_git(worktree, "push", "--set-upstream", remote, branch)
+                pushed = code == 0
+                if pushed:
+                    st.detail = f"{remote}/{branch}"
+                else:
+                    first = (out.strip().splitlines() or ["unknown error"])[-1]
+                    st.note(f"push FAILED: {first[:160]}")
+                    st.note("the branch and commit exist locally; push by hand once fixed")
+                    st.detail = "push failed — branch kept locally"
+                    warnings.append(f"push to {remote} failed: {first[:200]}")
+
         return FixResult(
             finding_id=finding.finding_id,
             version=finding.version,
@@ -464,6 +513,8 @@ def apply_fix(
             patchinfo=info,
             diff=diff,
             commit=commit_sha,
+            pushed=pushed,
+            remote=remote if pushed else "",
             warnings=warnings,
         )
     except Exception:
@@ -526,11 +577,17 @@ def _write_patchinfo(worktree: Path, rel_path: str, info: PatchInfo) -> str:
     return rel.as_posix()
 
 
+# The PAN-OS repo rejects commits whose subject carries neither a JIRA key nor
+# this marker, so it leads every generated subject.
+COMMIT_PREFIX = "[NO-JIRA]"
+
+
 def _commit_message(finding: Finding, info: PatchInfo) -> str:
     label = finding.cve or finding.finding_id
-    subject = f"[{label}] {finding.title}"
+    subject = f"{COMMIT_PREFIX} {finding.title}"
     body = [
         "",
+        f"Finding:          {label}",
         f"Affected version: {finding.version}",
         f"Function:         {finding.function}() in {finding.file}",
     ]

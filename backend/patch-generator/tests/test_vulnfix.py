@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import textwrap
 
@@ -44,6 +45,7 @@ def apply_report_fix(*args, **kwargs):
     around it, so they opt out and supply the diff themselves.
     """
     kwargs.setdefault("use_report_patch", True)
+    kwargs.setdefault("push", False)   # throwaway repos have no remote
     return apply_fix(*args, **kwargs)
 
 
@@ -117,7 +119,8 @@ def test_pipeline_branches_from_the_tag_and_applies_the_patch(repo, finding, tmp
     result = apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt")
 
     assert result.version == "12.2.2"
-    assert result.branch == "fix/AEGIS-TEST-1-12.2.2"
+    # fix/<finding>-<version>-<YYYYmmdd-HHMMSS>
+    assert re.fullmatch(r"fix/AEGIS-TEST-1-12\.2\.2-\d{8}-\d{6}", result.branch), result.branch
     assert result.base_commit == resolve_ref(repo, "12.2.2")[1]
 
     patched = (result.worktree / "src" / "demo.c").read_text()
@@ -145,7 +148,12 @@ def test_the_change_is_committed_on_the_branch(repo, finding, tmp_path):
     assert result.commit
     assert _git(result.worktree, "status", "--porcelain").strip() == ""
     subject = _git(result.worktree, "log", "-1", "--format=%s").strip()
-    assert "AEGIS-TEST-1" in subject or "PAN-111111" in subject
+    # The PAN-OS repo requires a JIRA key or [NO-JIRA] in the subject.
+    assert subject.startswith("[NO-JIRA] "), subject
+    assert "Unbounded copy in demo" in subject
+    # the finding id moves into the body, it is not lost
+    body = _git(result.worktree, "log", "-1", "--format=%b")
+    assert "AEGIS-TEST-1" in body
 
 
 def test_returned_diff_covers_both_files(repo, finding, tmp_path):
@@ -225,10 +233,13 @@ def test_a_patch_that_does_not_apply_leaves_nothing_behind(repo, tmp_path):
 
 
 def test_existing_branch_is_refused_then_replaced_with_force(repo, finding, tmp_path):
-    apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt1")
+    # An explicit name, since the default now carries a timestamp and two runs
+    # would never collide on their own.
+    name = "fix/collides"
+    apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt1", branch=name)
     with pytest.raises(FixError, match="already exists"):
-        apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt2")
-    result = apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt2", force=True)
+        apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt2", branch=name)
+    result = apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt2", branch=name, force=True)
     assert result.commit
 
 
@@ -349,7 +360,7 @@ def test_stage_events_carry_position_and_detail(repo, finding, tmp_path):
     assert done["resolve version"].detail.startswith("12.2.2 -> 12.2.2 @ ")
     assert "PatchType=hot" in done["write patchinfo.py"].detail
     assert "src/demo.c" in done["apply patch"].detail
-    assert done["commit changes"].index == len(STAGE_NAMES)
+    assert done["push branch"].index == len(STAGE_NAMES)
     assert all(e.total == len(STAGE_NAMES) for e in events)
     assert done["create branch"].seconds >= 0.0
 
@@ -483,3 +494,82 @@ def test_impacts_describe_the_files_the_patch_actually_touched(repo, finding, tm
     result = apply_fix(finding, repo, worktree_dir=tmp_path / "wt", use_report_patch=True)
     assert any("src/demo.c" in i for i in result.patchinfo.impacts)
     assert not any("patchinfo.py" in i for i in result.patchinfo.impacts)
+
+
+# -- branch naming, commit subject, pushing ----------------------------------
+
+
+def test_two_runs_of_the_same_finding_get_different_branches(repo, finding, tmp_path, monkeypatch):
+    """The timestamp is what makes re-running a finding safe without --force."""
+    from patch_generator import vulnfix
+
+    stamps = iter(["20260925-120000", "20260925-120001"])
+    monkeypatch.setattr(vulnfix.time, "strftime", lambda *a, **k: next(stamps))
+
+    a = apply_report_fix(finding, repo, worktree_dir=tmp_path / "a")
+    b = apply_report_fix(finding, repo, worktree_dir=tmp_path / "b")
+    assert a.branch != b.branch
+    assert a.branch.endswith("120000") and b.branch.endswith("120001")
+
+
+def test_the_commit_subject_carries_the_no_jira_marker(repo, finding, tmp_path):
+    result = apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt")
+    subject = _git(result.worktree, "log", "-1", "--format=%s").strip()
+    assert subject.startswith("[NO-JIRA] ")
+
+
+def test_the_branch_is_pushed_by_default(repo, finding, tmp_path):
+    """Pushing is on unless asked otherwise."""
+    bare = tmp_path / "remote.git"
+    _git(tmp_path, "init", "--bare", "-q", str(bare))
+    _git(repo, "remote", "add", "origin", str(bare))
+
+    result = apply_fix(finding, repo, worktree_dir=tmp_path / "wt", use_report_patch=True)
+    assert result.pushed is True
+    assert result.remote == "origin"
+    # the branch really is on the remote
+    assert result.branch in _git(repo, "ls-remote", "--heads", str(bare))
+
+
+def test_no_push_leaves_the_branch_local(repo, finding, tmp_path):
+    bare = tmp_path / "remote.git"
+    _git(tmp_path, "init", "--bare", "-q", str(bare))
+    _git(repo, "remote", "add", "origin", str(bare))
+
+    result = apply_fix(finding, repo, worktree_dir=tmp_path / "wt",
+                       use_report_patch=True, push=False)
+    assert result.pushed is False
+    assert result.branch not in _git(repo, "ls-remote", "--heads", str(bare))
+
+
+def test_a_failed_push_keeps_the_commit_and_warns(repo, finding, tmp_path):
+    """No remote configured: the work must survive, with a warning."""
+    result = apply_fix(finding, repo, worktree_dir=tmp_path / "wt", use_report_patch=True)
+    assert result.pushed is False
+    assert result.commit, "the commit must still exist locally"
+    assert any("push to origin failed" in w for w in result.warnings)
+
+
+def test_push_is_skipped_when_nothing_was_committed(repo, finding, tmp_path):
+    events = []
+    apply_fix(finding, repo, worktree_dir=tmp_path / "wt", use_report_patch=True,
+              commit=False, on_stage=events.append)
+    done = next(e for e in events if e.name == "push branch" and e.status == "finished")
+    assert "nothing committed" in done.detail
+
+
+def test_the_worktree_path_tracks_the_branch_so_reruns_do_not_collide(repo, finding, tmp_path, monkeypatch):
+    """Regression: the branch was timestamped but the worktree path was not, so
+    a second run failed on the worktree even though the branch was unique."""
+    from patch_generator import vulnfix
+
+    stamps = iter(["20260925-130000", "20260925-130001"])
+    monkeypatch.setattr(vulnfix.time, "strftime", lambda *a, **k: next(stamps))
+    monkeypatch.setattr(vulnfix, "_try_git", lambda *a, **k: (0, ""))  # pretend push works
+
+    a = apply_fix(finding, repo, use_report_patch=True)
+    b = apply_fix(finding, repo, use_report_patch=True)   # no --force needed
+    assert a.worktree != b.worktree
+    assert a.branch.replace("/", "-") in str(a.worktree)
+    vulnfix.remove_worktree(repo, a.worktree)
+    vulnfix.remove_worktree(repo, b.worktree)
