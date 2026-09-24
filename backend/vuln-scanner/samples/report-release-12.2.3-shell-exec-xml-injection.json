@@ -1,0 +1,309 @@
+{
+  "_extracted_from": {
+    "report": "report-release-12.2.3.json",
+    "scan_id": "nightly-165b0b82dd",
+    "finding_id": "shell-exec-xml-injection",
+    "note": "One finding lifted verbatim from the 36-finding nightly run; run metadata preserved. The full run is not checked in — it is 648KB and the pipeline does not need it."
+  },
+  "run": {
+    "repo_id": "panos-release-12.2.3",
+    "from_ref": "3354c22895e83410eb5b8452b7d9dc8379a3d707",
+    "to_ref": "0d71ec1e9d0889cdce2aa5ee2f66499c101073a2",
+    "commit_sha": "0d71ec1e9d0889cdce2aa5ee2f66499c101073a2",
+    "date": "2026-09-09T22:31:19.280893+00:00"
+  },
+  "scan_id": "nightly-165b0b82dd",
+  "passes_run": 427,
+  "total": 1,
+  "new": [
+    {
+      "id": "shell-exec-xml-injection",
+      "title": "OS Command Injection via XML Node Values in shell_exec",
+      "description": "XML node values (e.g., slabbed-receive_time) from a report file are interpolated directly into a shell command string passed to shell_exec without sanitization, enabling OS command injection if the report file content is attacker-influenced.",
+      "created_at": "2025-01-30T00:00:00Z",
+      "updated_at": "2025-01-30T00:00:00Z",
+      "cve_id": null,
+      "psirt_id": null,
+      "nssi_source": null,
+      "advisory_ids": [],
+      "related_findings": [],
+      "urls": [],
+      "root_cause": {
+        "description": "XML node values extracted from a report file are concatenated into a shell command string and passed to shell_exec without escaping or validation, allowing injection of arbitrary shell metacharacters.",
+        "vulnerability_class": "Injection",
+        "subcategory": "OS Command Injection"
+      },
+      "cwe": {
+        "id": "CWE-78",
+        "name": "Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+      },
+      "tags": [],
+      "paths": [
+        {
+          "id": "shell-exec-xml-injection-path-1",
+          "origin_repo": "unknown",
+          "cwe": {
+            "id": "CWE-78",
+            "name": "Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+          },
+          "severity": "high",
+          "confidence": "medium",
+          "cvss": [
+            {
+              "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+              "score": null
+            }
+          ],
+          "origin_to_defect": [
+            {
+              "step": 1,
+              "description": "Attacker supplies or influences a report file containing malicious XML node values (e.g., slabbed-receive_time field with shell metacharacters).",
+              "code_location_label": "origin"
+            },
+            {
+              "step": 2,
+              "description": "PredefinedPDF.php reads the XML report file and extracts node values into $tame without sanitization (PredefinedPDF.php lines 256-261).",
+              "code_location_label": "taint propagation"
+            },
+            {
+              "step": 3,
+              "description": "$tame is passed directly to shell_exec($tame) at PredefinedPDF.php line 262, executing attacker-controlled shell commands.",
+              "code_location_label": "defect"
+            }
+          ],
+          "preconditions": [
+            "Attacker must be able to influence the content of the XML report file consumed by PredefinedPDF.php",
+            "The application must process the attacker-influenced report file through the vulnerable code path"
+          ],
+          "code_locations": [
+            {
+              "label": "taint propagation",
+              "file_path": "src/mgmt/ui/htdocs/php/include/PredefinedPDF.php",
+              "start_line": 256,
+              "end_line": 261,
+              "snippet": "if ($trend_columns[$elemCount] == 'slabbed-receive_time') {\n    $time1 = 'date -u --date=\"1970-01-01 ';\n    $time2 = ' sec GMT\" +%m/%d';\n    $tame = $time1 . ${\n            (string)'$col' . $elemCount\n        } . $time2;",
+              "language": "php"
+            },
+            {
+              "label": "defect",
+              "file_path": "src/mgmt/ui/htdocs/php/include/PredefinedPDF.php",
+              "start_line": 262,
+              "end_line": 262,
+              "snippet": "$timeba = shell_exec($tame);",
+              "language": "php"
+            }
+          ],
+          "reproduction": null,
+          "exploit_requirements": {
+            "network_access": "Network or local, depending on how the report file is submitted",
+            "authentication": "Low-privileged user or mechanism to supply a report file",
+            "complexity": "High — attacker must control or inject into the XML report file",
+            "environmental_preconditions": "Application must process the attacker-influenced XML report through PredefinedPDF.php",
+            "default_configuration_vulnerable": null
+          },
+          "fix_recommendation": {
+            "description": "Sanitize all XML-derived values before use in shell commands. Use escapeshellarg() or escapeshellcmd() on $tame before passing to shell_exec, or preferably refactor to avoid shell_exec entirely by using native PHP functions or parameterized subprocess APIs.",
+            "locations": [
+              {
+                "file_path": "src/mgmt/ui/htdocs/php/include/PredefinedPDF.php",
+                "start_line": 262,
+                "end_line": 262,
+                "snippet": "$timeba = shell_exec($tame);"
+              }
+            ]
+          },
+          "fix_implementation": {
+            "status": "unfixed"
+          },
+          "mitigations": [
+            {
+              "category": "Input validation",
+              "description": "Validate and whitelist XML node values (e.g., slabbed-receive_time) against expected formats (e.g., ISO 8601 timestamps) before use in shell commands."
+            },
+            {
+              "category": "Least privilege",
+              "description": "Run the web server process under a minimally privileged account to limit the impact of command injection."
+            }
+          ],
+          "product": null
+        }
+      ],
+      "classification_verdict": "EXPLOITABLE",
+      "classification_rationale": "Confirmed taint flow: XML nodeValue from slabbed-receive_time field flows unsanitized into shell_exec($tame) at PredefinedPDF.php:262. A low-privileged authenticated user who can influence the XML report file content (e.g., by uploading or triggering processing of a crafted report) achieves arbitrary OS command execution as the web server user. Management UI is network-accessible; preconditions (auth + report file influence) are satisfiable by an authenticated attacker without additional system compromise.",
+      "classification_confidence": "MEDIUM",
+      "preconditions_assessment": "External actor needs low-privileged authentication to the management UI and ability to supply or influence the XML report file processed by PredefinedPDF.php — both satisfiable without additional system compromise.",
+      "cvss_vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+      "cvss_verdict": "AGREE",
+      "cvss_rationale": "AV:N correct for network-accessible management UI; AC:H reflects requirement to control XML file content; AT:P for report processing prerequisite; PR:L for authenticated access; UI:N as no victim interaction needed; VC/VI/VA:H for full RCE on vulnerable system; SC/SI/SA:H plausible given PAN-OS management plane access enabling firewall control. All metrics consistent with vulnerability description and reference calibration (similar to CVE-2025-4230/4231 pattern for management UI RCE).",
+      "cvss_confidence": "MEDIUM",
+      "fingerprint": "c12cec285734"
+    }
+  ],
+  "known_count": 0,
+  "findings": [
+    {
+      "id": "shell-exec-xml-injection",
+      "title": "OS Command Injection via XML Node Values in shell_exec",
+      "description": "XML node values (e.g., slabbed-receive_time) from a report file are interpolated directly into a shell command string passed to shell_exec without sanitization, enabling OS command injection if the report file content is attacker-influenced.",
+      "created_at": "2025-01-30T00:00:00Z",
+      "updated_at": "2025-01-30T00:00:00Z",
+      "cve_id": null,
+      "psirt_id": null,
+      "nssi_source": null,
+      "advisory_ids": [],
+      "related_findings": [],
+      "urls": [],
+      "root_cause": {
+        "description": "XML node values extracted from a report file are concatenated into a shell command string and passed to shell_exec without escaping or validation, allowing injection of arbitrary shell metacharacters.",
+        "vulnerability_class": "Injection",
+        "subcategory": "OS Command Injection"
+      },
+      "cwe": {
+        "id": "CWE-78",
+        "name": "Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+      },
+      "tags": [],
+      "paths": [
+        {
+          "id": "shell-exec-xml-injection-path-1",
+          "origin_repo": "unknown",
+          "cwe": {
+            "id": "CWE-78",
+            "name": "Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+          },
+          "severity": "high",
+          "confidence": "medium",
+          "cvss": [
+            {
+              "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+              "score": null
+            }
+          ],
+          "origin_to_defect": [
+            {
+              "step": 1,
+              "description": "Attacker supplies or influences a report file containing malicious XML node values (e.g., slabbed-receive_time field with shell metacharacters).",
+              "code_location_label": "origin"
+            },
+            {
+              "step": 2,
+              "description": "PredefinedPDF.php reads the XML report file and extracts node values into $tame without sanitization (PredefinedPDF.php lines 256-261).",
+              "code_location_label": "taint propagation"
+            },
+            {
+              "step": 3,
+              "description": "$tame is passed directly to shell_exec($tame) at PredefinedPDF.php line 262, executing attacker-controlled shell commands.",
+              "code_location_label": "defect"
+            }
+          ],
+          "preconditions": [
+            "Attacker must be able to influence the content of the XML report file consumed by PredefinedPDF.php",
+            "The application must process the attacker-influenced report file through the vulnerable code path"
+          ],
+          "code_locations": [
+            {
+              "label": "taint propagation",
+              "file_path": "src/mgmt/ui/htdocs/php/include/PredefinedPDF.php",
+              "start_line": 256,
+              "end_line": 261,
+              "snippet": "if ($trend_columns[$elemCount] == 'slabbed-receive_time') {\n    $time1 = 'date -u --date=\"1970-01-01 ';\n    $time2 = ' sec GMT\" +%m/%d';\n    $tame = $time1 . ${\n            (string)'$col' . $elemCount\n        } . $time2;",
+              "language": "php"
+            },
+            {
+              "label": "defect",
+              "file_path": "src/mgmt/ui/htdocs/php/include/PredefinedPDF.php",
+              "start_line": 262,
+              "end_line": 262,
+              "snippet": "$timeba = shell_exec($tame);",
+              "language": "php"
+            }
+          ],
+          "reproduction": null,
+          "exploit_requirements": {
+            "network_access": "Network or local, depending on how the report file is submitted",
+            "authentication": "Low-privileged user or mechanism to supply a report file",
+            "complexity": "High — attacker must control or inject into the XML report file",
+            "environmental_preconditions": "Application must process the attacker-influenced XML report through PredefinedPDF.php",
+            "default_configuration_vulnerable": null
+          },
+          "fix_recommendation": {
+            "description": "Sanitize all XML-derived values before use in shell commands. Use escapeshellarg() or escapeshellcmd() on $tame before passing to shell_exec, or preferably refactor to avoid shell_exec entirely by using native PHP functions or parameterized subprocess APIs.",
+            "locations": [
+              {
+                "file_path": "src/mgmt/ui/htdocs/php/include/PredefinedPDF.php",
+                "start_line": 262,
+                "end_line": 262,
+                "snippet": "$timeba = shell_exec($tame);"
+              }
+            ]
+          },
+          "fix_implementation": {
+            "status": "unfixed"
+          },
+          "mitigations": [
+            {
+              "category": "Input validation",
+              "description": "Validate and whitelist XML node values (e.g., slabbed-receive_time) against expected formats (e.g., ISO 8601 timestamps) before use in shell commands."
+            },
+            {
+              "category": "Least privilege",
+              "description": "Run the web server process under a minimally privileged account to limit the impact of command injection."
+            }
+          ],
+          "product": null
+        }
+      ],
+      "classification_verdict": "EXPLOITABLE",
+      "classification_rationale": "Confirmed taint flow: XML nodeValue from slabbed-receive_time field flows unsanitized into shell_exec($tame) at PredefinedPDF.php:262. A low-privileged authenticated user who can influence the XML report file content (e.g., by uploading or triggering processing of a crafted report) achieves arbitrary OS command execution as the web server user. Management UI is network-accessible; preconditions (auth + report file influence) are satisfiable by an authenticated attacker without additional system compromise.",
+      "classification_confidence": "MEDIUM",
+      "preconditions_assessment": "External actor needs low-privileged authentication to the management UI and ability to supply or influence the XML report file processed by PredefinedPDF.php — both satisfiable without additional system compromise.",
+      "cvss_vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+      "cvss_verdict": "AGREE",
+      "cvss_rationale": "AV:N correct for network-accessible management UI; AC:H reflects requirement to control XML file content; AT:P for report processing prerequisite; PR:L for authenticated access; UI:N as no victim interaction needed; VC/VI/VA:H for full RCE on vulnerable system; SC/SI/SA:H plausible given PAN-OS management plane access enabling firewall control. All metrics consistent with vulnerability description and reference calibration (similar to CVE-2025-4230/4231 pattern for management UI RCE).",
+      "cvss_confidence": "MEDIUM",
+      "fingerprint": "c12cec285734"
+    }
+  ],
+  "health": {
+    "run_status": "clean_degraded",
+    "duration_s": 3849.3,
+    "deadline_s": 9000,
+    "deadline_hit": false,
+    "shards_total": 401,
+    "shard_runs_ok": 427,
+    "shard_runs_failed": 2,
+    "shard_runs_skipped": 0,
+    "coverage_pct": 100,
+    "uncovered_files": [],
+    "uncovered_critical": [],
+    "manifest": {
+      "files": 1300,
+      "files_by_risk": {
+        "CRITICAL": 24,
+        "MEDIUM": 94,
+        "LOW": 1182
+      },
+      "binary_files": 6,
+      "hunks": 7186,
+      "shards": 401,
+      "shards_by_risk": {
+        "CRITICAL": 5,
+        "MEDIUM": 18,
+        "LOW": 378
+      }
+    },
+    "trim_events": [],
+    "shard_failures": [
+      {
+        "shard_id": "critical:2",
+        "pass": 0,
+        "error": "scan outcome=error"
+      },
+      {
+        "shard_id": "medium:0",
+        "pass": 1,
+        "error": "scan outcome=error"
+      }
+    ]
+  }
+}

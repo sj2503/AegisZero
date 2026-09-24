@@ -9,3 +9,8 @@ fastmcp>=4.0.0
 # when ENABLE_SLACK=1. Same deps as backend/slackbot.
 slack_bolt>=1.18
 aiohttp>=3.9
+# For the patch-generator phase (backend/patch-generator/runner.py). Optional:
+# if absent, that phase degrades to reporting the finding without a patch.
+# Needs PATCHGEN_API_KEY / PATCHGEN_API_BASE in this directory's .env.
+langchain>=1.0
+langchain-openai>=1.0

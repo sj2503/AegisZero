@@ -35,8 +35,48 @@ The server runs on **streamable-http** by default.
 | `batch_patch_install` | `request batch patch install devices <serials> file <f>` (Panorama only) | `device`, `serials`, `file` |
 | `batch_patch_apply` | `request batch patch apply devices <serials>` (Panorama only) | `device`, `serials` |
 | `batch_patch_revert` | `request batch patch revert devices <serials>` (Panorama only) | `device`, `serials` |
+| `upgrade_check_generate` | `request upgrade-check generate [description <d>]` | `device`, `description=None`, `target=None` |
+| `upgrade_check_report_list` | `request upgrade-check report list` | `device`, `target=None` |
+| `upgrade_check_report_view` | `request upgrade-check report view report-name <n>` | `device`, `report_name`, `target=None` |
+| `upgrade_check_report_delete` | `request upgrade-check report delete report-name <n>` | `device`, `report_name`, `target=None` |
+| `upgrade_check_report_edit_description` | `request upgrade-check report edit-description report-name <n> description <d>` | `device`, `report_name`, `description`, `target=None` |
+| `batch_upgrade_check_generate` | `request batch upgrade-check generate devices <names>` (Panorama only) | `device`, `devices`, `description=None` |
+| `batch_upgrade_check_report_list` | `request batch upgrade-check report list` (Panorama only) | `device` |
+| `batch_upgrade_check_report_view` | `request batch upgrade-check report view report-names <names>` (Panorama only) | `device`, `report_names` |
+| `batch_upgrade_check_report_delete` | `request batch upgrade-check report delete device <d> report-name <n>` (Panorama only) | `device`, `managed_device`, `report_name` |
 
 Every tool takes a `device` — either its friendly `name` (e.g. `panorama`) or its management IP. This is always the box the MCP connects to (mints/reuses the API key for); `target`, when set, is the serial of the firewall attached to that Panorama that should actually run the command.
+
+### Pre/post upgrade checks
+
+An *upgrade check report* is a health snapshot stored on the device. The point of
+it is the pair: take one before a change, one after, and read the difference.
+
+```
+1.  upgrade_check_generate      device=fw-edge-01  description="pre-upgrade 11.2.4"
+2.  upgrade_check_report_list   device=fw-edge-01        -> note the new report's name
+3.  ... perform the patch/upgrade ...
+4.  upgrade_check_generate      device=fw-edge-01  description="post-upgrade 11.2.4"
+5.  upgrade_check_report_view   device=fw-edge-01  report_name=<pre>
+6.  upgrade_check_report_view   device=fw-edge-01  report_name=<post>
+```
+
+There is no device-side "compare" command — step 5/6 is how you compare. Across a
+Panorama-managed fleet, `batch_upgrade_check_generate` does steps 1 and 4 for up to
+200 devices at once and `batch_upgrade_check_report_view` reads several reports in
+one call.
+
+Two things differ from the batch **patch** tools, both dictated by the op schema:
+
+* `batch_upgrade_check_generate` takes `devices` as a list of `<member>` elements,
+  where `batch_patch_install` takes one comma-separated string. They are not
+  interchangeable.
+* It runs asynchronously on Panorama and returns a `job_id` — poll it with
+  `wait_for_job` before reading the reports. The single-device
+  `upgrade_check_generate` returns its result directly.
+
+The feature must be enabled on the device (`cfg.feature.hcr`). When it isn't, the
+device replies with an error saying so, surfacing as `status="error"`.
 
 ### Output shape and error handling
 

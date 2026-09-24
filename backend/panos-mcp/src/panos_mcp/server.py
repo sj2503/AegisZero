@@ -38,6 +38,15 @@ Tools:
   * ``batch_patch_install``       — ``request batch patch install devices <serials> file <f>`` (Panorama only).
   * ``batch_patch_apply``         — ``request batch patch apply devices <serials>`` (Panorama only).
   * ``batch_patch_revert``        — ``request batch patch revert devices <serials>`` (Panorama only).
+  * ``upgrade_check_generate``    — ``request upgrade-check generate``.
+  * ``upgrade_check_report_list`` — ``request upgrade-check report list``.
+  * ``upgrade_check_report_view`` — ``request upgrade-check report view report-name <n>``.
+  * ``upgrade_check_report_delete`` — ``request upgrade-check report delete report-name <n>``.
+  * ``upgrade_check_report_edit_description`` — ``request upgrade-check report edit-description``.
+  * ``batch_upgrade_check_generate`` — ``request batch upgrade-check generate devices <names>`` (Panorama only).
+  * ``batch_upgrade_check_report_list`` — ``request batch upgrade-check report list`` (Panorama only).
+  * ``batch_upgrade_check_report_view`` — ``request batch upgrade-check report view report-names <names>`` (Panorama only).
+  * ``batch_upgrade_check_report_delete`` — ``request batch upgrade-check report delete device <d> report-name <n>`` (Panorama only).
 
 Configuration (environment variables):
   * ``PANOS_DEVICES_FILE``  — path to the device inventory (default ``devices.yaml``).
@@ -90,7 +99,11 @@ mcp: FastMCP = FastMCP(
         "firewall attached to Panorama instead of on Panorama itself, pass `device` "
         "as the Panorama and set `target` to the firewall's serial number (see "
         "`show_devices_connected`). The batch tools fan a patch action out to "
-        "multiple firewall serials at once and only work against Panorama."
+        "multiple firewall serials at once and only work against Panorama. For "
+        "pre/post upgrade health checks, `upgrade_check_generate` takes a health "
+        "snapshot: run it before a change and again after, then read both with "
+        "`upgrade_check_report_view` and compare. The `batch_upgrade_check_*` "
+        "tools do the same across a Panorama-managed fleet."
     ),
     lifespan=_lifespan,
 )
@@ -344,6 +357,186 @@ async def batch_patch_revert(device: str, serials: list[str]) -> dict[str, str |
     job; poll the returned `job_id` with `wait_for_job`.
     """
     return (await dispatcher.batch_patch_revert(device, serials)).to_dict()
+
+
+# --- Upgrade check (pre/post upgrade health checks) ------------------------------
+
+
+@mcp.tool
+async def upgrade_check_generate(
+    device: str, description: str | None = None, target: str | None = None
+) -> dict[str, str | None]:
+    """Capture a health snapshot of a device as an upgrade check report.
+
+    Runs PAN-OS `request upgrade-check generate`. This is the pre/post check
+    around an upgrade or patch: generate one report **before** the change to
+    establish a baseline, make the change, then generate another **after** and
+    read the two side by side to see what moved. The report covers the device's
+    own readiness and health signals, and is stored on the device under a
+    generated name — use `upgrade_check_report_list` to find that name and
+    `upgrade_check_report_view` to read it.
+
+    The upgrade check feature has to be enabled on the device. When it isn't,
+    the device answers with an error saying so, which comes back as
+    `status="error"` like any other command failure.
+
+    Args:
+        device: Device name or management IP.
+        description: Optional free-text label stored with the report (max 256
+            chars). Worth setting to something like "pre-upgrade 11.2.4" so the
+            pair is identifiable later in `upgrade_check_report_list`.
+        target: Optional firewall serial (see module docstring for semantics).
+    """
+    return (
+        await dispatcher.upgrade_check_generate(device, description=description, target=target)
+    ).to_dict()
+
+
+@mcp.tool
+async def upgrade_check_report_list(device: str, target: str | None = None) -> dict[str, str | None]:
+    """List the upgrade check reports stored on a device.
+
+    Runs PAN-OS `request upgrade-check report list`, returning each stored
+    report's name, timestamp and description. This is the discovery step: the
+    report names returned here are what `upgrade_check_report_view`,
+    `upgrade_check_report_delete` and `upgrade_check_report_edit_description`
+    expect. Use it after `upgrade_check_generate` to find the name of the
+    report you just created, or to locate an earlier pre-upgrade baseline to
+    compare a post-upgrade report against.
+    """
+    return (await dispatcher.upgrade_check_report_list(device, target=target)).to_dict()
+
+
+@mcp.tool
+async def upgrade_check_report_view(
+    device: str, report_name: str, target: str | None = None
+) -> dict[str, str | None]:
+    """Read the full contents of one upgrade check report.
+
+    Runs PAN-OS `request upgrade-check report view report-name <name>`,
+    returning the report body — the individual checks that ran and their
+    results. Get `report_name` from `upgrade_check_report_list`.
+
+    There is no device-side "compare two reports" command: to evaluate a
+    post-upgrade state against its pre-upgrade baseline, view both reports and
+    compare the check results yourself.
+    """
+    return (await dispatcher.upgrade_check_report_view(device, report_name, target=target)).to_dict()
+
+
+@mcp.tool
+async def upgrade_check_report_delete(
+    device: str, report_name: str, target: str | None = None
+) -> dict[str, str | None]:
+    """Delete one stored upgrade check report from a device.
+
+    Runs PAN-OS `request upgrade-check report delete report-name <name>`.
+    Devices keep a limited number of reports (configurable, 2-20), so old ones
+    may need clearing before a new check can be stored. Get `report_name` from
+    `upgrade_check_report_list`. This is not reversible — the report contents
+    are gone.
+    """
+    return (await dispatcher.upgrade_check_report_delete(device, report_name, target=target)).to_dict()
+
+
+@mcp.tool
+async def upgrade_check_report_edit_description(
+    device: str, report_name: str, description: str, target: str | None = None
+) -> dict[str, str | None]:
+    """Relabel a stored upgrade check report.
+
+    Runs PAN-OS `request upgrade-check report edit-description`. Changes only
+    the human-readable description (max 256 chars), never the check results.
+    Useful for marking which report in a pair is the pre-check and which is the
+    post-check after the fact.
+    """
+    return (
+        await dispatcher.upgrade_check_report_edit_description(
+            device, report_name, description, target=target
+        )
+    ).to_dict()
+
+
+# --- Batch upgrade check (Panorama only) -----------------------------------------
+
+
+@mcp.tool
+async def batch_upgrade_check_generate(
+    device: str, devices: list[str], description: str | None = None
+) -> dict[str, str | None]:
+    """Generate an upgrade check report on many Panorama-managed devices at once.
+
+    Runs PAN-OS `request batch upgrade-check generate devices <members>`
+    against `device` (must be a Panorama) — the fleet-wide counterpart to
+    `upgrade_check_generate`. Use this for a pre/post check across a whole
+    upgrade wave rather than calling `upgrade_check_generate` once per
+    firewall.
+
+    Unlike the single-device version, this runs **asynchronously** on Panorama:
+    it returns a `job_id`, and the reports are not ready until that job
+    finishes. Poll it with `wait_for_job` before calling
+    `batch_upgrade_check_report_view`.
+
+    Args:
+        device: The managing Panorama.
+        devices: Managed device names to run the check on (up to 200). These
+            are Panorama's device names, which `show_devices_connected` lists
+            alongside their serials.
+        description: Optional free-text label stored with each report (max 256
+            chars), e.g. "pre-upgrade wave 1".
+    """
+    return (
+        await dispatcher.batch_upgrade_check_generate(device, devices, description=description)
+    ).to_dict()
+
+
+@mcp.tool
+async def batch_upgrade_check_report_list(device: str) -> dict[str, str | None]:
+    """List upgrade check reports across all Panorama-managed devices.
+
+    Runs PAN-OS `request batch upgrade-check report list` against `device`
+    (must be a Panorama), returning the stored reports for each managed device.
+    Use this to find the report names to pass to
+    `batch_upgrade_check_report_view`, and to confirm a batch generate actually
+    produced a report for every device you asked for.
+    """
+    return (await dispatcher.batch_upgrade_check_report_list(device)).to_dict()
+
+
+@mcp.tool
+async def batch_upgrade_check_report_view(device: str, report_names: list[str]) -> dict[str, str | None]:
+    """Read several Panorama-managed upgrade check reports in one call.
+
+    Runs PAN-OS `request batch upgrade-check report view report-names
+    <members>` against `device` (must be a Panorama). Note this takes a **list**
+    of report names (up to 200), unlike the single-device
+    `upgrade_check_report_view` which takes one — pass the pre-upgrade and
+    post-upgrade report names together to read both at once. Get the names from
+    `batch_upgrade_check_report_list`.
+    """
+    return (await dispatcher.batch_upgrade_check_report_view(device, report_names)).to_dict()
+
+
+@mcp.tool
+async def batch_upgrade_check_report_delete(
+    device: str, managed_device: str, report_name: str
+) -> dict[str, str | None]:
+    """Delete one upgrade check report belonging to a Panorama-managed device.
+
+    Runs PAN-OS `request batch upgrade-check report delete device <d>
+    report-name <n>` against `device` (must be a Panorama). Unlike the batch
+    view, this removes a single report and so needs both which managed device
+    it belongs to and the report's name — get both from
+    `batch_upgrade_check_report_list`. Not reversible.
+
+    Args:
+        device: The managing Panorama.
+        managed_device: The managed device the report belongs to.
+        report_name: The report to delete.
+    """
+    return (
+        await dispatcher.batch_upgrade_check_report_delete(device, managed_device, report_name)
+    ).to_dict()
 
 
 # --- Entrypoint -----------------------------------------------------------------

@@ -1,0 +1,13 @@
+# Secrets / local config — never commit
+.env
+
+# Locally generated CA bundle for the TLS-intercepting network (see README).
+# Machine-specific, 500KB+, and regenerable — not a repo artifact.
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
