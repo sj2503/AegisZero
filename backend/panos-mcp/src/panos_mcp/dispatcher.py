@@ -19,6 +19,7 @@ import shlex
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from xml.sax.saxutils import escape as _xml_escape
 
 from .client import PanosClient, PanosResponse
 from .config import DeviceInventory
@@ -287,6 +288,187 @@ class OpDispatcher:
         devices_value = _comma_list(serials)
         xml_cmd = f"<request><batch><patch><revert><devices>{devices_value}</devices></revert></patch></batch></request>"
         return await self.run_xml(device_id, xml_cmd, cli=f"request batch patch revert devices {devices_value}")
+
+    # --- Upgrade check (pre/post upgrade health checks) ----------------------
+    #
+    # An upgrade check report is a snapshot of device health. The workflow is to
+    # generate one *before* an upgrade or patch, generate another *after*, then
+    # view both and compare — the pre-check is the baseline the post-check is
+    # read against. Reports are stored on the device and addressed by name;
+    # `upgrade_check_report_list` is how you find those names.
+    #
+    # The feature has to be enabled on the device (`cfg.feature.hcr`); when it
+    # is not, the device answers with an error saying so, which surfaces as
+    # `status="error"` like any other command failure.
+
+    async def upgrade_check_generate(
+        self, device_id: str, *, description: str | None = None, target: str | None = None
+    ) -> OpResult:
+        """``request upgrade-check generate [description <text>]``.
+
+        Generates a new upgrade check report on a single device.
+        """
+        if description is not None:
+            _check_len("description", description, 256)
+            body = f"<description>{_xml_escape(description)}</description>"
+            cli = f"request upgrade-check generate description {description!r}"
+        else:
+            body = ""
+            cli = "request upgrade-check generate"
+        return await self.run_xml(
+            device_id,
+            f"<request><upgrade-check><generate>{body}</generate></upgrade-check></request>",
+            cli=cli,
+            target=target,
+        )
+
+    async def upgrade_check_report_list(self, device_id: str, *, target: str | None = None) -> OpResult:
+        """``request upgrade-check report list`` — names of stored reports."""
+        return await self.run_xml(
+            device_id,
+            "<request><upgrade-check><report><list></list></report></upgrade-check></request>",
+            cli="request upgrade-check report list",
+            target=target,
+        )
+
+    async def upgrade_check_report_view(
+        self, device_id: str, report_name: str, *, target: str | None = None
+    ) -> OpResult:
+        """``request upgrade-check report view report-name <name>`` — full report body."""
+        _check_len("report_name", report_name, 128)
+        return await self.run_xml(
+            device_id,
+            f"<request><upgrade-check><report><view><report-name>{_xml_escape(report_name)}"
+            f"</report-name></view></report></upgrade-check></request>",
+            cli=f"request upgrade-check report view report-name {report_name}",
+            target=target,
+        )
+
+    async def upgrade_check_report_delete(
+        self, device_id: str, report_name: str, *, target: str | None = None
+    ) -> OpResult:
+        """``request upgrade-check report delete report-name <name>``."""
+        _check_len("report_name", report_name, 128)
+        return await self.run_xml(
+            device_id,
+            f"<request><upgrade-check><report><delete><report-name>{_xml_escape(report_name)}"
+            f"</report-name></delete></report></upgrade-check></request>",
+            cli=f"request upgrade-check report delete report-name {report_name}",
+            target=target,
+        )
+
+    async def upgrade_check_report_edit_description(
+        self, device_id: str, report_name: str, description: str, *, target: str | None = None
+    ) -> OpResult:
+        """``request upgrade-check report edit-description report-name <n> description <d>``."""
+        _check_len("report_name", report_name, 128)
+        _check_len("description", description, 256)
+        return await self.run_xml(
+            device_id,
+            f"<request><upgrade-check><report><edit-description>"
+            f"<report-name>{_xml_escape(report_name)}</report-name>"
+            f"<description>{_xml_escape(description)}</description>"
+            f"</edit-description></report></upgrade-check></request>",
+            cli=f"request upgrade-check report edit-description report-name {report_name} "
+            f"description {description!r}",
+            target=target,
+        )
+
+    # --- Batch upgrade check (Panorama only) ---------------------------------
+    #
+    # Note the argument shape differs from the batch *patch* commands above:
+    # `request batch patch install` takes `devices` as one comma-separated
+    # string, while `request batch upgrade-check generate` takes an array of
+    # `<member>` elements (op schema: cms-opschema.xml, `batch/upgrade-check`).
+    # They are not interchangeable.
+
+    async def batch_upgrade_check_generate(
+        self, device_id: str, devices: list[str], *, description: str | None = None
+    ) -> OpResult:
+        """``request batch upgrade-check generate [description <d>] devices <members>``.
+
+        Generates an upgrade check report on many Panorama-managed devices at
+        once. Runs asynchronously on Panorama — the response carries a job id.
+        """
+        members = _member_list("devices", devices, max_count=200, max_len=64)
+        described = ""
+        if description is not None:
+            _check_len("description", description, 256)
+            described = f"<description>{_xml_escape(description)}</description>"
+        xml_cmd = (
+            f"<request><batch><upgrade-check><generate>{described}"
+            f"<devices>{members}</devices>"
+            f"</generate></upgrade-check></batch></request>"
+        )
+        return await self.run_xml(
+            device_id,
+            xml_cmd,
+            cli=f"request batch upgrade-check generate devices [{', '.join(devices)}]",
+        )
+
+    async def batch_upgrade_check_report_list(self, device_id: str) -> OpResult:
+        """``request batch upgrade-check report list`` — reports across managed devices."""
+        return await self.run_xml(
+            device_id,
+            "<request><batch><upgrade-check><report><list></list></report></upgrade-check></batch></request>",
+            cli="request batch upgrade-check report list",
+        )
+
+    async def batch_upgrade_check_report_view(self, device_id: str, report_names: list[str]) -> OpResult:
+        """``request batch upgrade-check report view report-names <members>``.
+
+        Unlike the single-device ``view``, this takes a *list* of report names.
+        """
+        members = _member_list("report_names", report_names, max_count=200, max_len=128)
+        return await self.run_xml(
+            device_id,
+            f"<request><batch><upgrade-check><report><view><report-names>{members}"
+            f"</report-names></view></report></upgrade-check></batch></request>",
+            cli=f"request batch upgrade-check report view report-names [{', '.join(report_names)}]",
+        )
+
+    async def batch_upgrade_check_report_delete(
+        self, device_id: str, managed_device: str, report_name: str
+    ) -> OpResult:
+        """``request batch upgrade-check report delete device <d> report-name <n>``."""
+        _check_len("managed_device", managed_device, 64)
+        _check_len("report_name", report_name, 128)
+        return await self.run_xml(
+            device_id,
+            f"<request><batch><upgrade-check><report><delete>"
+            f"<device>{_xml_escape(managed_device)}</device>"
+            f"<report-name>{_xml_escape(report_name)}</report-name>"
+            f"</delete></report></upgrade-check></batch></request>",
+            cli=f"request batch upgrade-check report delete device {managed_device} "
+            f"report-name {report_name}",
+        )
+
+
+def _check_len(field: str, value: str, max_len: int) -> None:
+    """Reject over-long values here rather than letting the device do it.
+
+    The op schema caps these; failing locally gives a clear message instead of
+    a generic device-side parse error.
+    """
+    if not value or not value.strip():
+        raise ValueError(f"{field} must not be empty")
+    if len(value) > max_len:
+        raise ValueError(f"{field} is {len(value)} characters; the device allows at most {max_len}")
+
+
+def _member_list(field: str, values: list[str], *, max_count: int, max_len: int) -> str:
+    """Render values as ``<member>`` elements.
+
+    The batch upgrade-check commands take arrays of `<member>`, not the
+    comma-separated string the batch patch commands use.
+    """
+    if not values:
+        raise ValueError(f"At least one {field} entry is required")
+    if len(values) > max_count:
+        raise ValueError(f"{field} has {len(values)} entries; the device allows at most {max_count}")
+    for value in values:
+        _check_len(f"{field} entry", value, max_len)
+    return "".join(f"<member>{_xml_escape(v)}</member>" for v in values)
 
 
 def _comma_list(values: list[str]) -> str:

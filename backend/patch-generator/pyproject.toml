@@ -1,0 +1,31 @@
+[project]
+name = "patch-generator"
+version = "0.1.0"
+description = "Patch Generator — turns a PAN-OS vulnerability report into a reviewable, validated code patch."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+# Needed only to generate a patch for a report that does not carry one.
+fixgen = [
+    "langchain>=1.0",
+    "langchain-openai>=1.0",
+]
+dev = [
+    "pytest>=8.0",
+    "langchain>=1.0",
+    "langchain-openai>=1.0",
+]
+
+[project.scripts]
+patchgen-fix = "patch_generator.fix_cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/patch_generator"]

@@ -28,6 +28,7 @@ swapped in without touching the emitter/progress logic.
 from __future__ import annotations
 
 import asyncio
+import re
 
 from state import Phase
 
@@ -117,30 +118,213 @@ def _parse_connected_devices(mcp_result) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
+# --- upgrade-check pre/post comparison ------------------------------------------
+#
+# A PAN-OS upgrade check report is a health snapshot the device stores under a
+# generated name. The pair is the point: take one before the install and one
+# after, then read both and compare. There is no device-side "compare" command,
+# so the diffing happens here.
+#
+# Report names are discovered by listing before and after generating, and taking
+# the difference — the list format varies by release, so we never assume an
+# ordering or a "newest" marker.
+
+# Report names, as `upgrade-check report list` returns them:
+#   <entry><report-name>report_12.2.3_260924-063318.xml</report-name>...</entry>
+# The batch listing wraps each in <entry name="<serial>">, so the entry's name
+# attribute is the *device*, not the report — only <report-name> is the name.
+_NAME_PATTERN = re.compile(r"<report-name>([^<]+)</report-name>")
+
+# A report body is <HealthCheckReport><Checks><Check>...</Check>...</Checks>,
+# each Check carrying <CheckId>, <Name>, <Severity> and <Result><Status>.
+# Statuses seen on 12.2.3: OK, INFO_ALERT, CRITICAL_ALERT.
+_CHECK_RE = re.compile(r"<Check>(.*?)</Check>", re.S)
+_FIELD_RE = {
+    "id": re.compile(r"<CheckId>([^<]+)</CheckId>"),
+    "name": re.compile(r"<Name>([^<]+)</Name>"),
+    "status": re.compile(r"<Status>([^<]+)</Status>"),
+}
+
+# INFO_ALERT is advisory, not a failure — only a hard alert counts against a
+# patch. Anything unrecognised is treated as healthy rather than triggering a
+# rollback on a status we have not seen before.
+_BAD_STATUS = {"CRITICAL_ALERT", "FAIL", "FAILED", "ERROR"}
+
+
+def _result_text(mcp_result) -> str:
+    """The `result` field of an MCP tool response, or '' when emulated/failed."""
+    if isinstance(mcp_result, dict):
+        return str(mcp_result.get("result") or "")
+    return str(mcp_result or "")
+
+
+def _report_names(mcp_result) -> set[str]:
+    text = _result_text(mcp_result)
+    return {m.strip() for m in _NAME_PATTERN.findall(text) if m.strip()}
+
+
+def _parse_checks(body: str) -> dict[str, tuple[str, str]]:
+    """Map CheckId -> (name, status). Empty when the shape isn't recognised.
+
+    Keyed on CheckId rather than Name: the id is stable across releases, the
+    display name is not.
+    """
+    checks: dict[str, tuple[str, str]] = {}
+    for block in _CHECK_RE.findall(body):
+        cid = _FIELD_RE["id"].search(block)
+        status = _FIELD_RE["status"].search(block)
+        if not cid or not status:
+            continue
+        name = _FIELD_RE["name"].search(block)
+        checks[cid.group(1).strip()] = (
+            name.group(1).strip() if name else cid.group(1).strip(),
+            status.group(1).strip().upper(),
+        )
+    return checks
+
+
+def _compare_checks(pre_body: str, post_body: str) -> dict:
+    """What changed between the two snapshots.
+
+    A *regression* is a check that was healthy before the patch and is in a bad
+    state after — that is the signal worth rolling back for. A check that was
+    already failing beforehand is not a regression; the patch did not cause it.
+    """
+    pre, post = _parse_checks(pre_body), _parse_checks(post_body)
+    if not pre and not post:
+        changed = len(set(post_body.splitlines()) ^ set(pre_body.splitlines()))
+        return {
+            "comparable": False,
+            "regressions": [],
+            "recovered": [],
+            "changed_lines": changed,
+        }
+
+    regressions, recovered = [], []
+    for cid, (name, status) in post.items():
+        if cid not in pre:
+            continue
+        was_bad = pre[cid][1] in _BAD_STATUS
+        is_bad = status in _BAD_STATUS
+        if is_bad and not was_bad:
+            regressions.append(f"{name} ({cid}): {pre[cid][1]} -> {status}")
+        elif was_bad and not is_bad:
+            recovered.append(f"{name} ({cid}): {pre[cid][1]} -> {status}")
+
+    return {
+        "comparable": True,
+        "regressions": sorted(regressions),
+        "recovered": sorted(recovered),
+        "checks_compared": len(set(pre) & set(post)),
+    }
+
+
+async def _upgrade_snapshot(ctx, serial: str, description: str, note: str) -> str | None:
+    """Generate an upgrade check report and return the name the device gave it.
+
+    Returns None when the MCP is emulated or the feature is disabled on the
+    device — the caller treats that as "no comparison available", not a failure.
+    """
+    before = _report_names(
+        await ctx.mcp.call("upgrade_check_report_list", {"device": serial}, note=f"{note} list")
+    )
+    await ctx.mcp.call(
+        "upgrade_check_generate",
+        {"device": serial, "description": description},
+        note=note,
+    )
+    after = _report_names(
+        await ctx.mcp.call("upgrade_check_report_list", {"device": serial}, note=f"{note} list")
+    )
+    new = after - before
+    return sorted(new)[0] if new else None
+
+
+async def _view_report(ctx, serial: str, name: str, note: str) -> str:
+    return _result_text(
+        await ctx.mcp.call(
+            "upgrade_check_report_view", {"device": serial, "report_name": name}, note=note
+        )
+    )
+
+
+
 async def _deploy_one(ctx, device: dict, on_done) -> dict:
+    """Pre-check -> install -> post-check -> compare, rolling back on regression.
+
+    The pre/post checks are PAN-OS upgrade check reports: a health snapshot
+    taken before the install and again after, then compared. A check that was
+    healthy before and is not after is what triggers the rollback.
+    """
     serial = device["serial"]
     e = ctx.emitter
     version = ctx.summary.get("patch_version", "")
 
-    # pre-check -> install -> post-check. Each is a real MCP tool call.
-    await ctx.mcp.call("show_system_info", {"device": serial}, note=f"{serial} pre-check")
-    e.phase_update(Phase.DEPLOY, detail=f"{serial}: pre-check...", progress=ctx.deploy_progress())
+    def step(detail: str) -> None:
+        e.phase_update(Phase.DEPLOY, detail=f"{serial}: {detail}", progress=ctx.deploy_progress())
 
+    # 1. Pre-check — the baseline the post-check is read against.
+    step("pre-check (upgrade check report)...")
+    pre_name = await _upgrade_snapshot(
+        ctx, serial, f"AegisZero pre-patch {version}".strip(), f"{serial} pre-check"
+    )
+
+    # 2. Install.
+    step("installing patch...")
     await ctx.mcp.call(
         "patch_install", {"device": serial, "version": version}, note=f"{serial} install"
     )
-    e.phase_update(Phase.DEPLOY, detail=f"{serial}: installing patch...", progress=ctx.deploy_progress())
 
-    await ctx.mcp.call("show_system_info", {"device": serial}, note=f"{serial} post-check")
-    e.phase_update(
-        Phase.DEPLOY,
-        detail=f"{serial}: post-check (KG regression scan)...",
-        progress=ctx.deploy_progress(),
+    # 3. Post-check — the same snapshot, after.
+    step("post-check (upgrade check report)...")
+    post_name = await _upgrade_snapshot(
+        ctx, serial, f"AegisZero post-patch {version}".strip(), f"{serial} post-check"
     )
 
+    # 4. Compare the pair.
+    comparison: dict = {"comparable": False, "regressions": []}
+    if pre_name and post_name:
+        step("comparing pre/post reports...")
+        comparison = _compare_checks(
+            await _view_report(ctx, serial, pre_name, f"{serial} view pre"),
+            await _view_report(ctx, serial, post_name, f"{serial} view post"),
+        )
+    else:
+        # No reports to compare (MCP emulated, or the feature is off on the
+        # device). Say so rather than implying the checks passed.
+        step("upgrade check unavailable — skipping comparison")
+
+    regressions = comparison.get("regressions") or []
+    if regressions:
+        # 5. Roll back: the patch broke something the device was passing before.
+        step(f"REGRESSION in {', '.join(regressions[:3])} — rolling back...")
+        await ctx.mcp.call(
+            "patch_revert", {"device": serial, "version": version}, note=f"{serial} rollback"
+        )
+        outcome = {
+            "serial": serial,
+            "result": "rolled-back",
+            "regressions": regressions,
+            "pre_report": pre_name,
+            "post_report": post_name,
+        }
+        on_done(outcome)
+        step("rolled back after failed post-check")
+        return outcome
+
+    detail = "patched"
+    if comparison.get("comparable"):
+        detail = f"patched — {comparison.get('checks_compared', 0)} checks compared, no regressions"
+    outcome = {
+        "serial": serial,
+        "result": "patched",
+        "pre_report": pre_name,
+        "post_report": post_name,
+        "comparison": comparison,
+    }
     on_done({"serial": serial})
-    e.phase_update(Phase.DEPLOY, detail=f"{serial}: patched", progress=ctx.deploy_progress())
-    return {"serial": serial, "result": "patched"}
+    step(detail)
+    return outcome
 
 
 async def run_deploy(ctx) -> dict:
