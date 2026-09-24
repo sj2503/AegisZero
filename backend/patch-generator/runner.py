@@ -48,8 +48,9 @@ _STAGE_PROGRESS = {
     "prepare worktree": 0.78,
     "create branch": 0.84,
     "apply patch": 0.90,
-    "write patchinfo.py": 0.94,
-    "commit changes": 0.98,
+    "write patchinfo.py": 0.92,
+    "commit changes": 0.96,
+    "push branch": 0.99,
 }
 
 
@@ -150,15 +151,17 @@ async def run(ctx) -> dict:
         "patch_type": result.patchinfo.patch_type.capitalize(),
         "branch": result.branch,
         "patch_files": result.changed_files,
+        "pushed": result.pushed,
     }
     ctx.summary.update(patch)
     # `summary=` is what the server merges into the run state the dashboard and
     # API read (events.py merges event.data["summary"]). The flat kwargs are for
     # the phase card on the event itself — passing only those leaves the run
     # state without them, which is how the cards ended up on fallbacks.
+    where = f"pushed to {result.remote}" if result.pushed else "local only"
     e.phase_completed(
         PHASE,
-        detail=f"Patch generated and reviewed — {result.branch}",
+        detail=f"Patch generated and reviewed — {result.branch} ({where})",
         summary=patch,
         **patch,
     )
