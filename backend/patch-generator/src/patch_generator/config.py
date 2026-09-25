@@ -18,11 +18,14 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[4]
 
 
-# The PAN-OS clone used when neither --panos-dir nor PATCHGEN_PANOS_DIR is set.
-# A single path on purpose: the previous two-candidate list fell back to an
-# in-repo panos/ that no longer exists, so a missing clone reported a path the
-# user had deliberately deleted. Any other layout goes through PATCHGEN_PANOS_DIR.
-DEFAULT_PANOS_DIR = Path("/Users/shojain/PanOS/panos")
+# Where the PAN-OS clone lives on the deployment host, used when neither
+# --panos-dir nor PATCHGEN_PANOS_DIR is given.
+#
+# A single path on purpose: a list of candidates means a missing clone reports
+# whichever one happened to be last, which is rarely the one you meant. Anything
+# else — a laptop, CI, a second checkout — sets PATCHGEN_PANOS_DIR or passes
+# --panos-dir, both of which take precedence over this.
+DEFAULT_PANOS_DIR = Path("/home/hackteam/panos")
 
 
 def default_panos_dir() -> Path:
