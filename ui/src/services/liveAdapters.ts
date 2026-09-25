@@ -21,6 +21,7 @@
  */
 import type { ConnectionStatus, GateState, LiveState } from './liveApi'
 import type {
+  JenkinsStage,
   KnowledgeGraphData,
   PatchGenData,
   PhaseId,
@@ -185,8 +186,9 @@ export interface LiveCveExtras {
   commitId?: string
   commitUrl?: string
   patchType?: string
-  buildNumber?: number
+  buildNumber?: number | string
   patchVersion?: string
+  jenkinsStages?: JenkinsStage[]
   graphUrl?: string
   impactedSurfaces?: string[]
 }
@@ -219,6 +221,7 @@ export function toLiveCveExtras(live: LiveState): LiveCveExtras | null {
     patchType: patchGen?.patch_type,
     buildNumber: publish?.build_number,
     patchVersion: publish?.patch_version,
+    jenkinsStages: publish?.stages,
     graphUrl: kg?.graph_url,
     impactedSurfaces: kg?.impacted_surfaces,
   }
