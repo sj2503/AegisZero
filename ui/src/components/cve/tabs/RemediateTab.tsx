@@ -181,9 +181,37 @@ export function RemediateTab({ cve, live }: { cve: CveDetail; live?: LiveCveExtr
                 <span className="text-[var(--text-lo)]">Patch version</span>
                 <span className="font-mono">{live.patchVersion ?? '—'}</span>
               </div>
-              <div className="text-[var(--text-mute)]">
-                The real Jenkins step-by-step is not exposed by the current orchestrator — only the final build number and version.
-              </div>
+              {live.jenkinsStages && live.jenkinsStages.length > 0 ? (
+                <div className="space-y-2 pt-1">
+                  {live.jenkinsStages.map((stage) => {
+                    const s = stage.status.toUpperCase()
+                    const done = s === 'SUCCESS'
+                    const active = s === 'IN_PROGRESS'
+                    const failed = s === 'FAILED' || s === 'ABORTED' || s === 'UNSTABLE'
+                    return (
+                      <div
+                        key={stage.id || stage.name}
+                        className={`flex items-center gap-3 p-2 rounded-lg ${active ? 'bg-[rgba(139,92,246,.10)] border border-[rgba(139,92,246,.30)]' : 'bg-[var(--bg-2)]'} ${!done && !active && !failed ? 'opacity-60' : ''}`}
+                      >
+                        {done ? (
+                          <CheckCircle2 className="w-4 h-4 text-[var(--state-ok)]" />
+                        ) : active ? (
+                          <div className="w-4 h-4 rounded-full border-2 border-[var(--primary-2)] border-t-transparent spin" />
+                        ) : failed ? (
+                          <Circle className="w-4 h-4 text-[var(--coral)]" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-[var(--text-mute)]" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[var(--text-hi)] truncate">{stage.name}</div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="text-[var(--text-mute)]">Waiting for Jenkins pipeline stages…</div>
+              )}
             </div>
           ) : (
             <div className="space-y-2 text-xs">

@@ -7,7 +7,7 @@
  */
 import { AlertTriangle, Check, CircleDashed, Loader2, PauseCircle, Play, RotateCcw } from 'lucide-react'
 import { PHASE_ORDER } from '@/types/live'
-import type { PhaseId, PhaseStatus, WirePhase } from '@/types/live'
+import type { JenkinsStage, PhaseId, PhaseStatus, WirePhase } from '@/types/live'
 import type { GateState, LiveState } from '@/services/liveApi'
 
 const FALLBACK_LABELS: Record<PhaseId, string> = {
@@ -34,6 +34,37 @@ function StatusIcon({ status }: { status: PhaseStatus }) {
   if (status === 'failed') return <AlertTriangle className="w-3.5 h-3.5" />
   if (status === 'waiting') return <PauseCircle className="w-3.5 h-3.5" />
   return <CircleDashed className="w-3.5 h-3.5" />
+}
+
+/** Maps a raw Jenkins stage status onto the existing pill styles + an icon. */
+function jenkinsStageStyle(status: string) {
+  const s = status.toUpperCase()
+  if (s === 'IN_PROGRESS') return { cls: 'pill-info', label: 'running', icon: <Loader2 className="w-3 h-3 spin" /> }
+  if (s === 'SUCCESS') return { cls: 'pill-ok', label: 'done', icon: <Check className="w-3 h-3" /> }
+  if (s === 'FAILED' || s === 'ABORTED' || s === 'UNSTABLE') return { cls: 'pill-crit', label: s.toLowerCase(), icon: <AlertTriangle className="w-3 h-3" /> }
+  if (s === 'PAUSED_PENDING_INPUT') return { cls: 'pill-med', label: 'paused', icon: <PauseCircle className="w-3 h-3" /> }
+  return { cls: 'pill-neutral', label: 'pending', icon: <CircleDashed className="w-3 h-3" /> }
+}
+
+/** Nested list of Jenkins pipeline stages, shown under the publish phase row. */
+function JenkinsStages({ stages }: { stages: JenkinsStage[] }) {
+  if (!stages.length) return null
+  return (
+    <div className="px-5 pb-3 pl-[44px] flex flex-col gap-1.5">
+      {stages.map((stage) => {
+        const style = jenkinsStageStyle(stage.status)
+        return (
+          <div key={stage.id || stage.name} className="flex items-center justify-between gap-3">
+            <div className="font-mono text-[11px] text-[var(--text-lo)] truncate">{stage.name}</div>
+            <span className={`pill ${style.cls}`}>
+              {style.icon}
+              {style.label}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 function PhaseRow({ phase, index, gate }: { phase: WirePhase; index: number; gate?: GateState }) {
@@ -116,9 +147,15 @@ export function LivePipelineCard({
       )}
 
       <div>
-        {phases.map((phase, i) => (
-          <PhaseRow key={phase.phase} phase={phase} index={i} gate={live.gates[phase.phase]} />
-        ))}
+        {phases.map((phase, i) => {
+          const stages = phase.phase === 'publish' ? (phase.data?.stages as JenkinsStage[] | undefined) : undefined
+          return (
+            <div key={phase.phase}>
+              <PhaseRow phase={phase} index={i} gate={live.gates[phase.phase]} />
+              {stages && stages.length > 0 && <JenkinsStages stages={stages} />}
+            </div>
+          )
+        })}
       </div>
     </article>
   )

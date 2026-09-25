@@ -102,9 +102,17 @@ export interface KnowledgeGraphData {
   impacted_surfaces: string[]
 }
 
+export interface JenkinsStage {
+  id: string
+  name: string
+  status: string
+}
+
 export interface PublishData {
-  build_number: number
+  build_number: number | string
+  build_url?: string
   patch_version: string
+  stages?: JenkinsStage[]
 }
 
 export interface PatchGenData {
