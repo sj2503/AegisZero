@@ -29,6 +29,10 @@ from .vulnreport import Finding
 FixGenerator = Callable[[Finding, Path, str, Callable[[str], None]], str]
 
 DIFF_TARGET = re.compile(r"^\+\+\+ b/(.+)$", re.MULTILINE)
+
+# Where patchinfo.py goes in the PAN-OS tree. The patch build reads it from
+# here, alongside the other pandb_source package descriptors.
+DEFAULT_PATCHINFO_PATH = "pkg/pandb_source/patchinfo.py"
 GIT_TIMEOUT_SECONDS = 600
 
 
@@ -262,7 +266,7 @@ def apply_fix(
     *,
     worktree_dir: Path | None = None,
     branch: str | None = None,
-    patchinfo_path: str = "patchinfo.py",
+    patchinfo_path: str = DEFAULT_PATCHINFO_PATH,
     patch_type: str | None = None,
     baserole: str | None = None,
     actions: list[str] | None = None,
