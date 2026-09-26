@@ -19,6 +19,7 @@ from .jsonreport import list_findings, parse_json_report
 from .fixgen import DEFAULT_MAX_ATTEMPTS, DEFAULT_MODEL, FixGenerationError, generate_fix
 from .patchinfo import DEFAULT_PATCH_TYPE
 from .vulnfix import (
+    DEFAULT_PATCHINFO_PATH,
     STAGE_NAMES,
     FixError,
     FixResult,
@@ -85,8 +86,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--patchinfo-path",
-        default="patchinfo.py",
-        help="Where to write patchinfo.py, relative to the repo root. Default: patchinfo.py.",
+        default=DEFAULT_PATCHINFO_PATH,
+        help=f"Where to write patchinfo.py, relative to the repo root. "
+        f"Default: {DEFAULT_PATCHINFO_PATH}.",
     )
 
     meta = parser.add_argument_group("patchinfo metadata (overrides the report)")

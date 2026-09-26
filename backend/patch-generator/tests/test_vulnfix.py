@@ -132,7 +132,7 @@ def test_pipeline_branches_from_the_tag_and_applies_the_patch(repo, finding, tmp
 
 def test_patchinfo_is_written_and_is_valid_python(repo, finding, tmp_path):
     result = apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt")
-    source = (result.worktree / "patchinfo.py").read_text()
+    source = (result.worktree / "pkg/pandb_source/patchinfo.py").read_text()
     namespace: dict = {}
     exec(source, namespace)
     info = namespace["patchinfo"]
@@ -161,7 +161,7 @@ def test_returned_diff_covers_both_files(repo, finding, tmp_path):
     assert "src/demo.c" in result.diff
     assert "patchinfo.py" in result.diff
     assert "+    strlcpy(buf, in, sizeof(buf));" in result.diff
-    assert set(result.changed_files) == {"src/demo.c", "patchinfo.py"}
+    assert set(result.changed_files) == {"src/demo.c", "pkg/pandb_source/patchinfo.py"}
 
 
 def test_callers_working_tree_is_untouched(repo, finding, tmp_path):
@@ -185,6 +185,25 @@ def test_no_commit_leaves_the_work_staged(repo, finding, tmp_path):
     assert result.commit == ""
     assert _git(result.worktree, "status", "--porcelain").strip() != ""
     assert "strlcpy" in result.diff
+
+
+def test_patchinfo_defaults_into_the_pandb_source_package(repo, finding, tmp_path):
+    """The patch build reads it from pkg/pandb_source, not the repo root."""
+    from patch_generator.vulnfix import DEFAULT_PATCHINFO_PATH
+
+    assert DEFAULT_PATCHINFO_PATH == "pkg/pandb_source/patchinfo.py"
+    result = apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt")
+    assert result.patchinfo_path == "pkg/pandb_source/patchinfo.py"
+    assert (result.worktree / "pkg" / "pandb_source" / "patchinfo.py").is_file()
+    # and it is in the commit, not just on disk
+    assert "pkg/pandb_source/patchinfo.py" in result.changed_files
+
+
+def test_a_subdirectory_patchinfo_survives_the_sparse_checkout(repo, finding, tmp_path):
+    """Regression: cone mode rejected `git add` for a path outside the cone."""
+    result = apply_report_fix(finding, repo, worktree_dir=tmp_path / "wt")
+    staged = _git(result.worktree, "show", "--stat", "--format=", "HEAD")
+    assert "pkg/pandb_source/patchinfo.py" in staged
 
 
 def test_patchinfo_path_is_configurable(repo, finding, tmp_path):
@@ -478,7 +497,7 @@ def test_the_generators_summary_becomes_the_patchinfo_description(repo, finding,
 
     result = apply_fix(finding, repo, worktree_dir=tmp_path / "wt",
                        fix_generator=lambda f, r, ref, note: Generated())
-    info = (result.worktree / "patchinfo.py").read_text()
+    info = (result.worktree / "pkg/pandb_source/patchinfo.py").read_text()
     assert "bounds the copy with strlcpy instead of strcpy" in info
     assert result.patchinfo.description.startswith("This is patch for 12.2.2 - PAN-111111:")
 
