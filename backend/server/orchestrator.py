@@ -247,6 +247,7 @@ class Orchestrator:
             "id": GATE_DEPLOY,
             "cve": s.get("cve", ""),
             "patch_type": s.get("patch_type", "Hot"),
+            "patch_version": s.get("patch_version", ""),
             "impacted_devices": [d["serial"] for d in ctx.devices],
             "device_count": len(ctx.devices),
         }

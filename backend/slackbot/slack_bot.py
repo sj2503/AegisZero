@@ -352,6 +352,7 @@ async def handle_pr_deny(ack, body, client):
 def _deploy_blocks(dep: dict, resolved: str | None = None) -> list[dict]:
     cve = dep.get("cve", "Unknown CVE")
     patch_type = dep.get("patch_type", "Cold")  # Cold / Warm / Hot
+    patch_version = dep.get("patch_version", "")
     devices = dep.get("impacted_devices", [])
     device_count = dep.get("device_count", len(devices))
     device_preview = ", ".join(devices[:6])
@@ -370,7 +371,8 @@ def _deploy_blocks(dep: dict, resolved: str | None = None) -> list[dict]:
                 "text": (
                     f"🛡️ *CVE:* *{cve}*\n"
                     f"🧩 *Patch type:* *{patch_type}*\n"
-                    f"🖥️ *Impacted devices:* *{device_count}*"
+                    + (f"📦 *Patch version:* *{patch_version}*\n" if patch_version else "")
+                    + f"🖥️ *Impacted devices:* *{device_count}*"
                     + (f"\n{device_preview}" if device_preview else "")
                 ),
             },
