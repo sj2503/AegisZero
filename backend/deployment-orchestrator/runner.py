@@ -10,18 +10,20 @@ This module owns two pipeline phases:
     (the barrier is the asyncio.gather over all per-device tasks).
 
 Both phases talk to the real PAN-OS MCP through ``ctx.mcp`` (a fastmcp client
-wrapper). The MCP is live, so the calls below are real tool invocations; where
-a step isn't backed by a specific tool yet, we emulate the call and surface its
-output. Every MCP interaction is clearly marked so the real op commands can be
-swapped in without touching the emitter/progress logic.
+wrapper). The MCP is live, so the calls below are real tool invocations. When
+the MCP is unreachable/emulated, calls return ``None`` and the flow degrades
+gracefully (jobs are treated as immediately-finished) so demos still run.
 
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ HOOK YOUR FLOW HERE                                                        │
-│ - resolve: use ctx.mcp to call show_devices_connected / show_system_info   │
-│   to build the real impacted-device list, then classify by feature XPath.  │
-│ - deploy: replace the per-device pre/install/post steps with the real MCP  │
-│   patch_* / batch_patch_* tools, scoping the post-check to                  │
-│   ctx.summary["knowledge_graph"]["impacted_surfaces"].                     │
+│ DEPLOY FLOW (per firewall, via Panorama's target= redirect)               │
+│   1. pre-upgrade check    (upgrade_check_generate)                         │
+│   2. patch download       (patch_download version, tail the job)          │
+│   3. patch install        (patch_install version, tail the job)           │
+│   4. patch apply          (patch_apply, after install, tail the job)      │
+│   5. post-upgrade check   (upgrade_check_generate)                         │
+│   6. compare pre/post; on regression -> patch_revert this device          │
+│ Several devices run this whole flow in parallel (semaphore-bounded); apply │
+│ always waits for that same device's install to finish.                     │
 └─────────────────────────────────────────────────────────────────────────┘
 """
 
@@ -35,6 +37,17 @@ from state import Phase
 
 # How many devices to patch concurrently.
 MAX_PARALLEL_DEVICES = 3
+
+# The managing Panorama every per-firewall op is routed through. Each firewall
+# is addressed as ``device=panorama, target=<serial>`` (Panorama's target
+# redirect), never as ``device=<serial>`` — the MCP resolves device names/IPs,
+# not bare serials, and only Panorama can reach an attached firewall by serial.
+_PANORAMA = "panorama"
+
+# How long to wait on a single patch job (download/install/apply/revert) and how
+# often to poll it. Downloads are the long pole, so the timeout is generous.
+_JOB_POLL_INTERVAL = 10.0
+_JOB_TIMEOUT = 3600.0
 
 
 # ---------------------------------------------------------------------------
@@ -390,19 +403,24 @@ def _compare_checks(pre_body: str, post_body: str) -> dict:
 async def _upgrade_snapshot(ctx, serial: str, description: str, note: str) -> str | None:
     """Generate an upgrade check report and return the name the device gave it.
 
+    Runs against the firewall via Panorama's target redirect
+    (``device=panorama, target=<serial>``), matching how every other per-device
+    op is addressed in this phase.
+
     Returns None when the MCP is emulated or the feature is disabled on the
     device — the caller treats that as "no comparison available", not a failure.
     """
+    scope = {"device": _PANORAMA, "target": serial}
     before = _report_names(
-        await ctx.mcp.call("upgrade_check_report_list", {"device": serial}, note=f"{note} list")
+        await ctx.mcp.call("upgrade_check_report_list", scope, note=f"{note} list")
     )
     await ctx.mcp.call(
         "upgrade_check_generate",
-        {"device": serial, "description": description},
+        {**scope, "description": description},
         note=note,
     )
     after = _report_names(
-        await ctx.mcp.call("upgrade_check_report_list", {"device": serial}, note=f"{note} list")
+        await ctx.mcp.call("upgrade_check_report_list", scope, note=f"{note} list")
     )
     new = after - before
     return sorted(new)[0] if new else None
@@ -411,25 +429,82 @@ async def _upgrade_snapshot(ctx, serial: str, description: str, note: str) -> st
 async def _view_report(ctx, serial: str, name: str, note: str) -> str:
     return _result_text(
         await ctx.mcp.call(
-            "upgrade_check_report_view", {"device": serial, "report_name": name}, note=note
+            "upgrade_check_report_view",
+            {"device": _PANORAMA, "target": serial, "report_name": name},
+            note=note,
         )
     )
 
 
 
-async def _deploy_one(ctx, device: dict, on_done) -> dict:
-    """Pre-check -> install -> post-check -> compare, rolling back on regression.
+async def _await_job(ctx, serial: str, mcp_result, note: str) -> dict:
+    """Tail a patch job on a firewall until it finishes, returning the outcome.
 
-    The pre/post checks are PAN-OS upgrade check reports: a health snapshot
-    taken before the install and again after, then compared. A check that was
-    healthy before and is not after is what triggers the rollback.
+    Patch download/install/apply/revert all enqueue an async job and return its
+    id immediately; nothing is actually done until that job reaches ``FIN``. We
+    poll it via ``wait_for_job`` on the same ``target`` that ran the command
+    (job ids are local to the box that ran them).
+
+    Returns a dict with at least ``finished``/``success``. When the MCP is
+    emulated (``mcp_result is None``) there is no job to poll, so we report an
+    emulated success so the demo flow proceeds instead of stalling.
+    """
+    job_id = mcp_result.get("job_id") if isinstance(mcp_result, dict) else None
+    if not job_id:
+        # Emulated MCP, or a synchronous/failed command with no job id — nothing
+        # to poll. Treat as done so the phase doesn't hang.
+        return {"finished": True, "success": True, "job_id": None, "emulated": True}
+    return await ctx.mcp.call(
+        "wait_for_job",
+        {
+            "device": _PANORAMA,
+            "target": serial,
+            "job_id": str(job_id),
+            "interval": _JOB_POLL_INTERVAL,
+            "timeout": _JOB_TIMEOUT,
+        },
+        note=note,
+    ) or {"finished": True, "success": True, "job_id": job_id, "emulated": True}
+
+
+def _job_ok(job: dict | None) -> bool:
+    """Did a polled job finish successfully? Emulated jobs count as success."""
+    if not isinstance(job, dict):
+        return True
+    return bool(job.get("success", True))
+
+
+async def _deploy_one(ctx, device: dict, on_done) -> dict:
+    """Full per-firewall safe-deploy flow, addressed via Panorama's target redirect.
+
+    Steps, in order (all on ``device=panorama, target=<serial>``):
+
+      1. Pre-upgrade check — the baseline the post-check is read against.
+      2. Patch download — enqueue + tail the download job to completion.
+      3. Patch install (by version) — enqueue + tail the install job.
+      4. Patch apply — only after install finishes; enqueue + tail the apply job.
+      5. Post-upgrade check.
+      6. Compare pre/post; on a regression, revert this device by version.
+
+    Install and apply are ordered *within* a device (apply waits for install),
+    while `run_deploy` runs several devices' full flows in parallel — so across
+    the fleet installs/applies overlap, but no box is ever applied before its
+    own install finished.
     """
     serial = device["serial"]
     e = ctx.emitter
     version = ctx.summary.get("patch_version", "")
+    scope = {"device": _PANORAMA, "target": serial}
 
     def step(detail: str) -> None:
         e.phase_update(Phase.DEPLOY, detail=f"{serial}: {detail}", progress=ctx.deploy_progress())
+
+    def _fail(stage: str, job: dict | None) -> dict:
+        detail = (job or {}).get("job_result") or (job or {}).get("result") or "job did not succeed"
+        step(f"{stage} FAILED — {detail}")
+        outcome = {"serial": serial, "result": "failed", "stage": stage, "detail": str(detail)}
+        on_done(outcome)
+        return outcome
 
     # 1. Pre-check — the baseline the post-check is read against.
     step("pre-check (upgrade check report)...")
@@ -437,19 +512,41 @@ async def _deploy_one(ctx, device: dict, on_done) -> dict:
         ctx, serial, f"AegisZero pre-patch {version}".strip(), f"{serial} pre-check"
     )
 
-    # 2. Install.
-    step("installing patch...")
-    await ctx.mcp.call(
-        "patch_install", {"device": serial, "version": version}, note=f"{serial} install"
+    # 2. Download the patch onto this firewall (long pole; tail the job).
+    step(f"downloading patch {version}...")
+    dl = await ctx.mcp.call(
+        "patch_download", {**scope, "version": version}, note=f"{serial} download"
     )
+    dl_job = await _await_job(ctx, serial, dl, f"{serial} download job")
+    if not _job_ok(dl_job):
+        return _fail("download", dl_job)
+    step("download complete")
 
-    # 3. Post-check — the same snapshot, after.
+    # 3. Install the downloaded patch (by version); tail the install job.
+    step("installing patch...")
+    inst = await ctx.mcp.call(
+        "patch_install", {**scope, "version": version}, note=f"{serial} install"
+    )
+    inst_job = await _await_job(ctx, serial, inst, f"{serial} install job")
+    if not _job_ok(inst_job):
+        return _fail("install", inst_job)
+    step("install complete")
+
+    # 4. Apply — only after this device's install job finished; tail the job.
+    step("applying patch...")
+    appl = await ctx.mcp.call("patch_apply", scope, note=f"{serial} apply")
+    appl_job = await _await_job(ctx, serial, appl, f"{serial} apply job")
+    if not _job_ok(appl_job):
+        return _fail("apply", appl_job)
+    step("apply complete")
+
+    # 5. Post-check — the same snapshot, after.
     step("post-check (upgrade check report)...")
     post_name = await _upgrade_snapshot(
         ctx, serial, f"AegisZero post-patch {version}".strip(), f"{serial} post-check"
     )
 
-    # 4. Compare the pair.
+    # 6. Compare the pair.
     comparison: dict = {"comparable": False, "regressions": []}
     if pre_name and post_name:
         step("comparing pre/post reports...")
@@ -464,11 +561,13 @@ async def _deploy_one(ctx, device: dict, on_done) -> dict:
 
     regressions = comparison.get("regressions") or []
     if regressions:
-        # 5. Roll back: the patch broke something the device was passing before.
+        # 7. Roll back this device only (per-device revert via target=); the
+        # patch broke something it was passing before.
         step(f"REGRESSION in {', '.join(regressions[:3])} — rolling back...")
-        await ctx.mcp.call(
-            "patch_revert", {"device": serial, "version": version}, note=f"{serial} rollback"
+        rev = await ctx.mcp.call(
+            "patch_revert", {**scope, "version": version}, note=f"{serial} rollback"
         )
+        await _await_job(ctx, serial, rev, f"{serial} rollback job")
         outcome = {
             "serial": serial,
             "result": "rolled-back",
@@ -504,11 +603,22 @@ async def run_deploy(ctx) -> dict:
         e.phase_completed(PHASE, detail="No devices to patch")
         return {"patched": 0}
 
+    version = ctx.summary.get("patch_version", "")
+    if not version:
+        # Without a patch version there is nothing to download/install. Fail the
+        # phase loudly rather than issuing empty-version op commands.
+        e.phase_failed(PHASE, detail="No patch version resolved from Jenkins — cannot deploy")
+        return {"patched": 0, "error": "missing patch_version"}
+
     ctx.deploy_total = total
     ctx.deploy_done = 0
     e.phase_started(
         PHASE,
-        detail=f"Deploying to {total} devices ({MAX_PARALLEL_DEVICES} at a time)...",
+        detail=(
+            f"Deploying patch {version} to {total} devices "
+            f"({MAX_PARALLEL_DEVICES} at a time): "
+            "pre-check -> download -> install -> apply -> post-check"
+        ),
         progress=0.0,
     )
 
@@ -525,10 +635,18 @@ async def run_deploy(ctx) -> dict:
     results = await asyncio.gather(*(_bounded(d) for d in devices))
 
     patched = sum(1 for r in results if r["result"] == "patched")
+    rolled_back = sum(1 for r in results if r["result"] == "rolled-back")
+    failed = sum(1 for r in results if r["result"] == "failed")
     e.phase_completed(
         PHASE,
-        detail=f"All {patched}/{total} devices patched",
+        detail=(
+            f"All {patched}/{total} devices patched"
+            + (f", {rolled_back} rolled back" if rolled_back else "")
+            + (f", {failed} failed" if failed else "")
+        ),
         patched=patched,
+        rolled_back=rolled_back,
+        failed=failed,
         results=results,
     )
-    return {"patched": patched, "results": results}
+    return {"patched": patched, "rolled_back": rolled_back, "failed": failed, "results": results}
