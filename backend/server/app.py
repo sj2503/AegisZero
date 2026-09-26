@@ -25,7 +25,7 @@ import threading
 from typing import Optional
 
 from dotenv import load_dotenv
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 from events import EventBus, _CLOSE
@@ -114,9 +114,19 @@ def _run_on_loop(coro):
 
 app = Flask("aegiszero-server")
 
+# Directory holding the bundled knowledge-graph artifacts (graph.html etc.),
+# served read-only so the dashboard can open the impact graph in a new tab.
+KG_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "knowledge-graph", "out",
+)
+
 # Allow the dashboard origin to hit the API + SSE stream from the browser.
 _ui_origin = os.environ.get("UI_ORIGIN", "*")
-CORS(app, resources={r"/api/*": {"origins": _ui_origin}})
+CORS(app, resources={
+    r"/api/*": {"origins": _ui_origin},
+    r"/artifacts/*": {"origins": _ui_origin},
+})
 
 
 @app.get("/api/health")
@@ -128,6 +138,23 @@ def health():
         perimeter=snap["perimeter"],
         running=orchestrator.is_running,
     )
+
+
+# ---------------------------------------------------------------------------
+# Knowledge-graph artifacts (served read-only; opened by the UI in a new tab)
+# ---------------------------------------------------------------------------
+
+
+@app.get("/artifacts/knowledge-graph.html")
+def kg_html():
+    """The standalone impact-graph HTML the dashboard opens in a new tab."""
+    return send_from_directory(KG_DIR, "graph.html")
+
+
+@app.get("/artifacts/knowledge-graph/<path:fname>")
+def kg_asset(fname: str):
+    """Any sibling artifact (graph.json, GRAPH_REPORT.md, ...) by name."""
+    return send_from_directory(KG_DIR, fname)
 
 
 @app.get("/api/state")
