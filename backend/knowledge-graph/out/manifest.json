@@ -1,0 +1,237 @@
+{
+  "Backend.php": {
+    "mtime": 1790431748.6005924,
+    "ast_hash": "17555da1837eabaa50fe75aafe8435e1",
+    "semantic_hash": "17555da1837eabaa50fe75aafe8435e1"
+  },
+  "CustomReport.php": {
+    "mtime": 1790431748.6026633,
+    "ast_hash": "92a781e773d7ff4e7ea7f5c2c01ff005",
+    "semantic_hash": "92a781e773d7ff4e7ea7f5c2c01ff005"
+  },
+  "Ext.php": {
+    "mtime": 1790431748.5949924,
+    "ast_hash": "1c50fbc17403ce447b4c3cc6c6bc1a89",
+    "semantic_hash": "1c50fbc17403ce447b4c3cc6c6bc1a89"
+  },
+  "LayeredPDF.php": {
+    "mtime": 1790431748.5788224,
+    "ast_hash": "e1b6a60e92d86cf542c46704afee13cd",
+    "semantic_hash": "e1b6a60e92d86cf542c46704afee13cd"
+  },
+  "Localization.php": {
+    "mtime": 1790431748.5912697,
+    "ast_hash": "defccf28b2f16a6f4a8ff81a8916f673",
+    "semantic_hash": "defccf28b2f16a6f4a8ff81a8916f673"
+  },
+  "PDF.php": {
+    "mtime": 1790431748.598823,
+    "ast_hash": "d767d730f9d9be7795b0ed75e238f031",
+    "semantic_hash": "d767d730f9d9be7795b0ed75e238f031"
+  },
+  "PDFPrinterDirect.php": {
+    "mtime": 1790431748.605745,
+    "ast_hash": "d11e9dc091c87d4fe9ec0aead24cf9d4",
+    "semantic_hash": "d11e9dc091c87d4fe9ec0aead24cf9d4"
+  },
+  "PanPDF.php": {
+    "mtime": 1790431748.5800831,
+    "ast_hash": "1076075cf256e3ff99d9333426a91118",
+    "semantic_hash": "1076075cf256e3ff99d9333426a91118"
+  },
+  "PdfAxis.php": {
+    "mtime": 1790431748.5921168,
+    "ast_hash": "f97d964f2b4a0ecdf7a0f27878243b1e",
+    "semantic_hash": "f97d964f2b4a0ecdf7a0f27878243b1e"
+  },
+  "PdfBarChart.php": {
+    "mtime": 1790431748.5719316,
+    "ast_hash": "50c8ff713bde0f16f95dca2cce1ba5c6",
+    "semantic_hash": "50c8ff713bde0f16f95dca2cce1ba5c6"
+  },
+  "PdfBarChartWidget.php": {
+    "mtime": 1790431748.589703,
+    "ast_hash": "980d85163befa4e4e70da190774c6550",
+    "semantic_hash": "980d85163befa4e4e70da190774c6550"
+  },
+  "PdfBaseObject.php": {
+    "mtime": 1790431748.5969443,
+    "ast_hash": "95d2e18f57cb35910422aa1c2cf7d552",
+    "semantic_hash": "95d2e18f57cb35910422aa1c2cf7d552"
+  },
+  "PdfChart.php": {
+    "mtime": 1790431748.593715,
+    "ast_hash": "e40131b3853b4a7ff6c8ff0eddd1afbf",
+    "semantic_hash": "e40131b3853b4a7ff6c8ff0eddd1afbf"
+  },
+  "PdfChartWidget.php": {
+    "mtime": 1790431748.5981472,
+    "ast_hash": "da646842c013979eb64afa32f87dedb4",
+    "semantic_hash": "da646842c013979eb64afa32f87dedb4"
+  },
+  "PdfComponent.php": {
+    "mtime": 1790431748.5756478,
+    "ast_hash": "49d42f66faef02d1a0c2506978c7e65c",
+    "semantic_hash": "49d42f66faef02d1a0c2506978c7e65c"
+  },
+  "PdfFormatters.php": {
+    "mtime": 1790431748.5956202,
+    "ast_hash": "bd40fbec823bf1d15a102fde6f3761cc",
+    "semantic_hash": "bd40fbec823bf1d15a102fde6f3761cc"
+  },
+  "PdfImage.php": {
+    "mtime": 1790431748.5807774,
+    "ast_hash": "7968c2f29acea9988b8fb89f4aab754b",
+    "semantic_hash": "7968c2f29acea9988b8fb89f4aab754b"
+  },
+  "PdfLayer.php": {
+    "mtime": 1790431748.5833166,
+    "ast_hash": "f9bb4e7475b105f2613744255c43e171",
+    "semantic_hash": "f9bb4e7475b105f2613744255c43e171"
+  },
+  "PdfLegend.php": {
+    "mtime": 1790431748.5884607,
+    "ast_hash": "a1d61fd01d50c13d0b40658da46ecac9",
+    "semantic_hash": "a1d61fd01d50c13d0b40658da46ecac9"
+  },
+  "PdfLine.php": {
+    "mtime": 1790431748.5943792,
+    "ast_hash": "728e1bac5d539a55e12c7d56fe8a97c3",
+    "semantic_hash": "728e1bac5d539a55e12c7d56fe8a97c3"
+  },
+  "PdfLineChart.php": {
+    "mtime": 1790431748.5856855,
+    "ast_hash": "f2c5bf922dd1539648b544f401f7cdbd",
+    "semantic_hash": "f2c5bf922dd1539648b544f401f7cdbd"
+  },
+  "PdfLineChartWidget.php": {
+    "mtime": 1790431748.5962722,
+    "ast_hash": "a527d21db1a8171c0471b5e98d967cfd",
+    "semantic_hash": "a527d21db1a8171c0471b5e98d967cfd"
+  },
+  "PdfObject.php": {
+    "mtime": 1790431748.605165,
+    "ast_hash": "35c3a3db9f86922f9493410ad25335bb",
+    "semantic_hash": "35c3a3db9f86922f9493410ad25335bb"
+  },
+  "PdfPage.php": {
+    "mtime": 1790431748.5975647,
+    "ast_hash": "2d8178ade079b458ef2b26da99c9cc12",
+    "semantic_hash": "2d8178ade079b458ef2b26da99c9cc12"
+  },
+  "PdfPieChart.php": {
+    "mtime": 1790431748.602062,
+    "ast_hash": "cf201c0414e68034ac30bf8aeba77d18",
+    "semantic_hash": "cf201c0414e68034ac30bf8aeba77d18"
+  },
+  "PdfPieChartWidget.php": {
+    "mtime": 1790431748.5842614,
+    "ast_hash": "a278c876bc4d60880c98ade6a96d0496",
+    "semantic_hash": "a278c876bc4d60880c98ade6a96d0496"
+  },
+  "PdfRectangle.php": {
+    "mtime": 1790431748.604594,
+    "ast_hash": "7fd48068c72b827534a54428e89e35aa",
+    "semantic_hash": "7fd48068c72b827534a54428e89e35aa"
+  },
+  "PdfRoundedRectangle.php": {
+    "mtime": 1790431748.5744848,
+    "ast_hash": "d84fb41139fa7f55ba760968cf90e007",
+    "semantic_hash": "d84fb41139fa7f55ba760968cf90e007"
+  },
+  "PdfTable.php": {
+    "mtime": 1790431748.5782063,
+    "ast_hash": "c48d24639a41694167890aca6c075864",
+    "semantic_hash": "c48d24639a41694167890aca6c075864"
+  },
+  "PdfTableWidget.php": {
+    "mtime": 1790431748.573504,
+    "ast_hash": "4fa73357f4de6b42d0db9ec18e3d5b40",
+    "semantic_hash": "4fa73357f4de6b42d0db9ec18e3d5b40"
+  },
+  "PdfText.php": {
+    "mtime": 1790431748.5904224,
+    "ast_hash": "7f493be3fb30e23319a3fbc11e0f25ab",
+    "semantic_hash": "7f493be3fb30e23319a3fbc11e0f25ab"
+  },
+  "PdfXAxis.php": {
+    "mtime": 1790431748.5820284,
+    "ast_hash": "1ed3fe6db58d37f4a130af2e0d34d8fc",
+    "semantic_hash": "1ed3fe6db58d37f4a130af2e0d34d8fc"
+  },
+  "PdfXYChart.php": {
+    "mtime": 1790431748.5775585,
+    "ast_hash": "df318991e14b7b189fa3ae14f37242b9",
+    "semantic_hash": "df318991e14b7b189fa3ae14f37242b9"
+  },
+  "PdfYAxis.php": {
+    "mtime": 1790431748.5727873,
+    "ast_hash": "020fddeb86cc92f5dd049b8b84cd50fa",
+    "semantic_hash": "020fddeb86cc92f5dd049b8b84cd50fa"
+  },
+  "PredefinedPDF.php": {
+    "mtime": 1790431748.576443,
+    "ast_hash": "7e86f9f3436638368f8a4183a316c28d",
+    "semantic_hash": "7e86f9f3436638368f8a4183a316c28d"
+  },
+  "Report.php": {
+    "mtime": 1790431748.6039531,
+    "ast_hash": "4852a852374eaf8c9a7ffe7da7a2a59a",
+    "semantic_hash": "4852a852374eaf8c9a7ffe7da7a2a59a"
+  },
+  "Report2.php": {
+    "mtime": 1790431748.5814097,
+    "ast_hash": "b83d1582ca0060bfe351b833ba0834d1",
+    "semantic_hash": "b83d1582ca0060bfe351b833ba0834d1"
+  },
+  "ReportDefinition.php": {
+    "mtime": 1790431748.5794742,
+    "ast_hash": "5c9074129cc219ec4ef00ec7b70ea091",
+    "semantic_hash": "5c9074129cc219ec4ef00ec7b70ea091"
+  },
+  "ReportDefinitions.php": {
+    "mtime": 1790431748.5930371,
+    "ast_hash": "4a5bc612a4e4a2fb8b417300ba6ad4fd",
+    "semantic_hash": "4a5bc612a4e4a2fb8b417300ba6ad4fd"
+  },
+  "ReportReader.php": {
+    "mtime": 1790431748.6033125,
+    "ast_hash": "624ab27ec5040ec9e75cd8e8591b15ee",
+    "semantic_hash": "624ab27ec5040ec9e75cd8e8591b15ee"
+  },
+  "Runtime.php": {
+    "mtime": 1790431748.5707002,
+    "ast_hash": "e9dcd57cf6a2035755f61b9ffca4de33",
+    "semantic_hash": "e9dcd57cf6a2035755f61b9ffca4de33"
+  },
+  "Session.php": {
+    "mtime": 1790431748.586364,
+    "ast_hash": "e46233f6b74d1413368698f5ac4328e9",
+    "semantic_hash": "e46233f6b74d1413368698f5ac4328e9"
+  },
+  "UnitedTablePDF.php": {
+    "mtime": 1790431748.6013482,
+    "ast_hash": "ff03ea11cd0ef3735feed94a02ad4096",
+    "semantic_hash": "ff03ea11cd0ef3735feed94a02ad4096"
+  },
+  "Util.php": {
+    "mtime": 1790431748.5993838,
+    "ast_hash": "f673890e6d74cdc1d26e06c012ce3a2c",
+    "semantic_hash": "f673890e6d74cdc1d26e06c012ce3a2c"
+  },
+  "WidgetPDF.php": {
+    "mtime": 1790431748.5871844,
+    "ast_hash": "0e7ebddc3cd33a004d32cfe4ba2eb49d",
+    "semantic_hash": "0e7ebddc3cd33a004d32cfe4ba2eb49d"
+  },
+  "Xml.php": {
+    "mtime": 1790431748.589056,
+    "ast_hash": "f3fd0700817c87117407ad1d4124a136",
+    "semantic_hash": "f3fd0700817c87117407ad1d4124a136"
+  },
+  "XmlRequest.php": {
+    "mtime": 1790431748.5877604,
+    "ast_hash": "a0cd50a22ff05f8e9cbbeaf68f53f08d",
+    "semantic_hash": "a0cd50a22ff05f8e9cbbeaf68f53f08d"
+  }
+}
