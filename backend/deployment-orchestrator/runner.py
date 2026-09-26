@@ -29,22 +29,12 @@ from __future__ import annotations
 
 import asyncio
 import re
+import xml.etree.ElementTree as ET
 
 from state import Phase
 
 # How many devices to patch concurrently.
 MAX_PARALLEL_DEVICES = 3
-
-# Fallback fleet used when the MCP returns nothing (e.g. no devices configured).
-_FALLBACK_FLEET = [
-    {"serial": "PA-3220-01", "priority": "active"},
-    {"serial": "PA-3220-02", "priority": "active"},
-    {"serial": "PA-3220-03", "priority": "latent"},
-    {"serial": "PA-5220-01", "priority": "active"},
-    {"serial": "PA-5220-02", "priority": "latent"},
-    {"serial": "PA-850-01", "priority": "active"},
-    {"serial": "PA-850-02", "priority": "latent"},
-]
 
 
 # ---------------------------------------------------------------------------
@@ -57,22 +47,38 @@ async def run_resolve(ctx) -> dict:
     PHASE = Phase.RESOLVE
     e.phase_started(PHASE, detail="Querying Panorama for impacted fleet...", progress=0.0)
 
-    # --- Real MCP call: discover connected firewalls via Panorama ----------
-    # ctx.mcp.call() emulates/executes the tool and returns its output. If the
-    # MCP is unreachable or returns nothing, we fall back to a demo fleet so the
-    # dashboard still runs end to end.
-    devices: list[dict] = []
-    mcp_result = await ctx.mcp.call(
-        "show_devices_connected",
-        {"device": "panorama"},
-        note="resolve impacted fleet",
-    )
-    devices = _parse_connected_devices(mcp_result)
-    if not devices:
-        devices = list(_FALLBACK_FLEET)
+    # --- Real MCP call: resolve the impacted fleet via the two-check rule --
+    # A device counts as impacted only if the predefined-reports feature is
+    # enabled for it (show config candidate) AND it is on the exact PAN-OS
+    # version the fix was built for (show devices connected). See
+    # resolve_impacted_serials for the full rule.
+    #
+    # This array is authoritative: it is exactly the set of devices the deploy
+    # phase will patch. An empty result therefore means "patch nothing" — we do
+    # NOT fall back to a demo fleet here, because deploying to un-impacted boxes
+    # is unsafe and would misreport the blast radius on the deploy-approval gate.
+    impacted_serials = await resolve_impacted_serials(ctx)
+
+    devices: list[dict] = [
+        {"serial": serial, "priority": "active"} for serial in impacted_serials
+    ]
 
     total = len(devices)
     resolved: list[dict] = []
+    if total == 0:
+        # Nothing impacted: complete the phase cleanly with an empty fleet so
+        # the deploy gate/phase see zero devices and deploy to nothing.
+        ctx.devices = []
+        ctx.summary.update({"device_count": 0, "active_count": 0})
+        e.phase_completed(
+            PHASE,
+            detail="No impacted devices — nothing to deploy",
+            devices=[],
+            device_count=0,
+            active_count=0,
+        )
+        return {"devices": [], "device_count": 0, "active_count": 0}
+
     for i, device in enumerate(devices, start=1):
         # Per-device classification would call show_system_info + config XPath
         # check here; kept as a short await to animate the progress bar.
@@ -97,20 +103,182 @@ async def run_resolve(ctx) -> dict:
     return {"devices": resolved, "device_count": total, "active_count": len(active)}
 
 
-def _parse_connected_devices(mcp_result) -> list[dict]:
-    """Best-effort parse of an MCP ``show_devices_connected`` result.
+# ---------------------------------------------------------------------------
+# Impacted-device resolution — the two-check rule
+# ---------------------------------------------------------------------------
+#
+# A device is *impacted* (its serial is returned) only when BOTH hold:
+#
+#   1. The predefined-reports feature is ENABLED for it. Panorama pushes config
+#      to devices through TEMPLATE STACKS. A firewall's serial is listed under a
+#      `<template-stack><entry name="<stack>"><devices>` block, and the feature
+#      flag lives in that stack's pushed config at
+#      `config/.../setting/management/disable-predefined-reports`. The feature is
+#      off only when the stack explicitly carries that node; if it is absent from
+#      the stack, the feature is on for every member of that stack. So: a device
+#      is feature-enabled unless its template stack disables predefined reports.
+#
+#   2. The device is running the SAME PAN-OS version the fix was generated for
+#      (`ctx.summary["version"]`, e.g. "12.2.3"). A box on any other version is
+#      not carrying the vulnerable build and is left alone.
+#
+# The version comes from `show devices connected` (per-connected-firewall
+# software version); the stack membership and the feature flag come from
+# `show config candidate` on Panorama.
 
-    The real tool returns PAN-OS XML/dict; until that mapping is finalized we
-    accept a list of {serial, priority} dicts and otherwise return [] so the
-    caller falls back to the demo fleet.
+
+def _xml_root(mcp_result):
+    """Parse an MCP op-result's ``result`` field into an XML element, or None.
+
+    Tools return ``{"result": "<inner-xml>", ...}``; the inner XML has no single
+    wrapping root, so we wrap it before parsing. Returns None when the result is
+    emulated/empty or not parseable.
     """
-    if isinstance(mcp_result, list):
-        out = []
-        for d in mcp_result:
-            if isinstance(d, dict) and d.get("serial"):
-                out.append({"serial": d["serial"], "priority": d.get("priority", "active")})
-        return out
-    return []
+    text = _result_text(mcp_result).strip()
+    if not text:
+        return None
+    for candidate in (text, f"<result>{text}</result>"):
+        try:
+            return ET.fromstring(candidate)
+        except ET.ParseError:
+            continue
+    return None
+
+
+def _norm_version(value: str) -> str:
+    """Normalise a PAN-OS version string for comparison.
+
+    Pulls the dotted release (e.g. "12.2.3") out of anything noisier and drops
+    surrounding whitespace, so "12.2.3 " and "12.2.3-h1" compare on their base.
+    """
+    match = re.search(r"\d+(?:\.\d+)+", value or "")
+    return match.group(0) if match else (value or "").strip()
+
+
+def _parse_connected_versions(mcp_result) -> dict[str, str]:
+    """Map ``serial -> sw-version`` from a ``show devices connected`` result.
+
+    PAN-OS returns ``<devices><entry><serial>..</serial><sw-version>..`` for each
+    connected firewall. Serials without a version still appear (mapped to "")
+    so a caller can tell "connected but unknown version" from "not connected".
+    """
+    root = _xml_root(mcp_result)
+    if root is None:
+        return {}
+    versions: dict[str, str] = {}
+    for entry in root.iter("entry"):
+        serial = (entry.findtext("serial") or "").strip()
+        if not serial:
+            continue
+        versions[serial] = (entry.findtext("sw-version") or "").strip()
+    return versions
+
+
+def _stack_disables_reports(stack: ET.Element) -> bool:
+    """True when a template stack explicitly disables predefined reports.
+
+    The flag lives in the stack's pushed config under
+    ``config/.../setting/management/disable-predefined-reports``, but the exact
+    depth can vary, so we scan the stack's own subtree for the node rather than
+    pinning one XPath. Its mere presence means the feature is off for the
+    stack's members.
+    """
+    for node in stack.iter():
+        tag = node.tag.split("}")[-1]  # tolerate namespaced tags
+        if tag == "disable-predefined-reports":
+            return True
+    return False
+
+
+def _stack_member_serials(stack: ET.Element) -> list[str]:
+    """Serials assigned to a template stack, via its ``<devices><entry name=..>``.
+
+    Panorama records stack membership as device entries keyed by serial:
+    ``<template-stack><entry name="<stack>"><devices><entry name="<serial>"/>``.
+    Only the stack's *direct* ``<devices>`` child is the membership list — the
+    ``<config><devices>`` further down is the pushed device config, not members.
+    """
+    serials: list[str] = []
+    devices = stack.find("devices")
+    if devices is None:
+        return serials
+    for entry in devices.findall("entry"):
+        serial = (entry.get("name") or "").strip()
+        if serial:
+            serials.append(serial)
+    return serials
+
+
+def _feature_enabled_serials(config_result) -> tuple[set[str], set[str]]:
+    """Split stack-assigned serials into (feature-enabled, feature-disabled).
+
+    Walks every ``<template-stack><entry>`` in ``show config candidate``. A stack
+    that carries ``disable-predefined-reports`` puts its members in the disabled
+    set; every other stack's members are feature-enabled. A serial that appears
+    in both an enabling and a disabling stack is treated as disabled (the
+    explicit opt-out wins), so it is never reported as impacted.
+    """
+    root = _xml_root(config_result)
+    enabled: set[str] = set()
+    disabled: set[str] = set()
+    if root is None:
+        return enabled, disabled
+    # <template-stack> can be a single element or a container of <entry> stacks,
+    # and may appear more than once; iterate all of them.
+    for stack_container in root.iter("template-stack"):
+        for stack in stack_container.findall("entry"):
+            members = _stack_member_serials(stack)
+            if not members:
+                continue
+            if _stack_disables_reports(stack):
+                disabled.update(members)
+            else:
+                enabled.update(members)
+    # Explicit disable wins over enable if a serial is in both.
+    enabled -= disabled
+    return enabled, disabled
+
+
+async def resolve_impacted_serials(ctx) -> list[str]:
+    """Return the serials of devices impacted by the current finding.
+
+    Runs the two-check rule against Panorama (via ``ctx.mcp``):
+
+      1. **Feature check** — ``show config candidate``: a device is impacted only
+         if its template stack does NOT carry ``disable-predefined-reports``
+         (absent = feature enabled = impacted; present = feature disabled = not
+         impacted).
+      2. **Version check** — ``show devices connected``: the device must be on
+         the exact PAN-OS version the fix was generated for
+         (``ctx.summary["version"]``).
+
+    A serial is returned only when it clears BOTH checks. The order of the
+    returned list follows ``show devices connected`` for stable, predictable
+    output.
+    """
+    fix_version = _norm_version(str(ctx.summary.get("version", "")))
+
+    config_result = await ctx.mcp.call(
+        "show_config_candidate",
+        {"device": "panorama"},
+        note="feature check: predefined-reports per template",
+    )
+    enabled_serials, _disabled = _feature_enabled_serials(config_result)
+
+    connected_result = await ctx.mcp.call(
+        "show_devices_connected",
+        {"device": "panorama"},
+        note="version check: connected firewall sw-versions",
+    )
+    connected_versions = _parse_connected_versions(connected_result)
+
+    impacted: list[str] = []
+    for serial, version in connected_versions.items():
+        feature_on = serial in enabled_serials
+        version_match = bool(fix_version) and _norm_version(version) == fix_version
+        if feature_on and version_match:
+            impacted.append(serial)
+    return impacted
 
 
 # ---------------------------------------------------------------------------
