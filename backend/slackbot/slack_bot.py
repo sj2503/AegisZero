@@ -68,6 +68,14 @@ ACCENT_DEPLOY = "#f59e0b"    # amber  — pre-deployment approvals
 ACCENT_OK = "#22c55e"        # green  — success (approved / remediated)
 ACCENT_DENY = "#ef4444"      # red    — denied
 
+# Base URL for the PAN-OS Bitbucket repository. A commit SHA is appended to
+# build a browsable commit link, for example:
+#   https://bitbucket.paloaltonetworks.local/projects/PAN/repos/panos/commits/<sha>
+BITBUCKET_COMMIT_BASE_URL = os.environ.get(
+    "BITBUCKET_COMMIT_BASE_URL",
+    "https://bitbucket.paloaltonetworks.local/projects/PAN/repos/panos/commits",
+).rstrip("/")
+
 # Reference to the bot's asyncio event loop, captured in main(). The Flask
 # server runs on a separate thread and uses this loop to schedule Slack API
 # coroutines back onto the bot.
@@ -193,6 +201,11 @@ def _pr_blocks(pr: dict, resolved: str | None = None) -> list[dict]:
     commit_url = pr.get("commit_url", "")
     title = pr.get("title", "Patch pull request")
     severity = pr.get("severity", "")
+
+    # Prefer an explicitly supplied commit_url; otherwise build the Bitbucket
+    # commit link from the commit SHA so the id renders as a clickable link.
+    if not commit_url and commit_id:
+        commit_url = f"{BITBUCKET_COMMIT_BASE_URL}/{commit_id}"
 
     commit_line = (
         f"<{commit_url}|*{commit_id}*>" if commit_url else f"*{commit_id or 'n/a'}*"

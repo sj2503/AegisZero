@@ -97,8 +97,7 @@ SAMPLE_PR = {
     "vulnerability": "GlobalProtect gateway auth bypass",
     "cve": "CVE-2026-31847",
     "severity": "Critical (CVSS 9.6)",
-    "commit_id": "a1b2c3d4",
-    "commit_url": "https://gitlab.example.com/aegiszero/panos/-/commit/a1b2c3d4",
+    "commit_id": "46af0b7911df",
 }
 
 SAMPLE_DEPLOY = {
