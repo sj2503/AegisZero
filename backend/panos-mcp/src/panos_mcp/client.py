@@ -14,12 +14,18 @@ text, leaving parsing/shaping to the tool layer.
 from __future__ import annotations
 
 import asyncio
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 import httpx
 
 from .config import Device
+
+# A `<` that does not begin a tag (`<name`, `</name`, `<!...`, `<?...`) is
+# element text PAN-OS failed to escape; likewise a `&` not starting an entity.
+_BARE_LT_RE = re.compile(r"<(?![a-zA-Z/!?])")
+_BARE_AMP_RE = re.compile(r"&(?!#?\w+;)")
 
 
 class PanosApiError(RuntimeError):
@@ -99,7 +105,27 @@ class PanosClient:
         return httpx.AsyncClient(verify=device.verify_ssl, timeout=self._timeout)
 
     @staticmethod
-    def _parse(raw: str) -> PanosResponse:
+    def _repair(raw: str) -> str:
+        """Escape stray ``<`` and ``&`` that PAN-OS emits as element text.
+
+        PAN-OS does not always escape element content, so a well-formed-looking
+        response can still be invalid XML. Observed in the wild from
+        ``show jobs id <n>`` on a firewall mid-download::
+
+            <progress><</progress>
+
+        The bare ``<`` is a value, not markup, and ``ET.fromstring`` rejects the
+        whole document over it — which would otherwise lose an entire job-status
+        poll. Escape any ``<`` not starting a real tag (``<name``, ``</name``,
+        ``<!``, ``<?``) and any ``&`` not starting a character reference, then
+        re-parse. Markup is untouched, so a genuinely malformed response still
+        fails.
+        """
+        raw = _BARE_AMP_RE.sub("&amp;", raw)
+        return _BARE_LT_RE.sub("&lt;", raw)
+
+    @classmethod
+    def _parse(cls, raw: str) -> PanosResponse:
         """Parse a raw API response.
 
         A PAN-OS ``status="error"`` response (bad job id, invalid command
@@ -110,8 +136,14 @@ class PanosClient:
         """
         try:
             root = ET.fromstring(raw)
-        except ET.ParseError as exc:
-            raise PanosApiError(f"Failed to parse XML API response: {exc}\nBody: {raw[:500]}") from exc
+        except ET.ParseError:
+            # PAN-OS may have emitted unescaped text; repair and retry once.
+            try:
+                root = ET.fromstring(cls._repair(raw))
+            except ET.ParseError as exc:
+                raise PanosApiError(
+                    f"Failed to parse XML API response: {exc}\nBody: {raw[:500]}"
+                ) from exc
         status = root.attrib.get("status", "unknown")
         return PanosResponse(status=status, raw=raw, root=root)
 

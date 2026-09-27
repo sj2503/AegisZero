@@ -256,6 +256,31 @@ class OpDispatcher:
         """
         return await self.run_cli(device_id, "show devices connected")
 
+    async def batch_patch_check(self, device_id: str) -> OpResult:
+        """``request batch patch check`` — refresh available patches from the update server.
+
+        Panorama-wide; takes no device list. Enqueues a job.
+        """
+        return await self.run_xml(
+            device_id,
+            "<request><batch><patch><check></check></patch></batch></request>",
+            cli="request batch patch check",
+        )
+
+    async def batch_patch_info(self, device_id: str, file: str | None = None) -> OpResult:
+        """``request batch patch info [file <f>]`` — patches Panorama knows about.
+
+        Run after ``batch_patch_check`` to learn the patch *file* names. The
+        batch install command is addressed by file, while the per-device
+        download is addressed by version, so this is what bridges the two.
+        """
+        body = f"<file>{file}</file>" if file else ""
+        return await self.run_xml(
+            device_id,
+            f"<request><batch><patch><info>{body}</info></patch></batch></request>",
+            cli="request batch patch info" + (f" file {file}" if file else ""),
+        )
+
     async def batch_patch_install(self, device_id: str, serials: list[str], file: str) -> OpResult:
         """``request batch patch install devices <s1>,<s2> file <file>``.
 

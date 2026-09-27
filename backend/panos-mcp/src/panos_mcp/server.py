@@ -35,6 +35,8 @@ Tools:
   * ``patch_revert``              — ``request system patch revert version <v>``.
   * ``wait_for_job``              — poll ``show jobs id <job_id>`` until FIN.
   * ``show_devices_connected``    — ``show devices connected`` (Panorama only).
+  * ``batch_patch_check``         — ``request batch patch check`` (Panorama only).
+  * ``batch_patch_info``          — ``request batch patch info [file <f>]`` (Panorama only).
   * ``batch_patch_install``       — ``request batch patch install devices <serials> file <f>`` (Panorama only).
   * ``batch_patch_apply``         — ``request batch patch apply devices <serials>`` (Panorama only).
   * ``batch_patch_revert``        — ``request batch patch revert devices <serials>`` (Panorama only).
@@ -310,6 +312,35 @@ async def show_devices_connected(device: str) -> dict[str, str | None]:
     or collected into `serials` for the batch patch tools below.
     """
     return (await dispatcher.show_devices_connected(device)).to_dict()
+
+
+@mcp.tool
+async def batch_patch_check(device: str) -> dict[str, str | None]:
+    """Refresh the list of available patches on a Panorama.
+
+    Runs PAN-OS `request batch patch check` against `device` (must be a
+    Panorama), which contacts the update server. This is the first step of a
+    fleet patch rollout — run it before `batch_patch_info` so the patch list is
+    current. Enqueues a job; poll the returned `job_id` with `wait_for_job`
+    before reading the list.
+    """
+    return (await dispatcher.batch_patch_check(device)).to_dict()
+
+
+@mcp.tool
+async def batch_patch_info(device: str, file: str | None = None) -> dict[str, str | None]:
+    """List the patches a Panorama knows about, with their file names.
+
+    Runs PAN-OS `request batch patch info` against `device` (must be a
+    Panorama). Run it after `batch_patch_check`. This is how you learn a patch's
+    *file* name, which is what `batch_patch_install` expects — the per-device
+    `patch_download` is addressed by version instead, so this bridges the two.
+
+    Args:
+        device: The managing Panorama.
+        file: Optional specific patch file to describe in detail.
+    """
+    return (await dispatcher.batch_patch_info(device, file)).to_dict()
 
 
 @mcp.tool
