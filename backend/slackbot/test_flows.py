@@ -102,6 +102,7 @@ SAMPLE_PR = {
 
 SAMPLE_DEPLOY = {
     "id": "DEP-1042",
+    "title": "Fix GlobalProtect gateway auth bypass",
     "cve": "CVE-2026-31847",
     "patch_type": "Hot",  # Cold / Warm / Hot
     "device_count": 4210,
