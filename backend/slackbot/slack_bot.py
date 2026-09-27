@@ -364,6 +364,7 @@ async def handle_pr_deny(ack, body, client):
 
 def _deploy_blocks(dep: dict, resolved: str | None = None) -> list[dict]:
     cve = dep.get("cve", "Unknown CVE")
+    title = dep.get("title") or "Patch deployment"
     patch_type = dep.get("patch_type", "Cold")  # Cold / Warm / Hot
     patch_version = dep.get("patch_version", "")
     devices = dep.get("impacted_devices", [])
@@ -382,6 +383,7 @@ def _deploy_blocks(dep: dict, resolved: str | None = None) -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    f"*{title}*\n"
                     f"🛡️ *CVE:* *{cve}*\n"
                     f"🧩 *Patch type:* *{patch_type}*\n"
                     + (f"📦 *Patch version:* *{patch_version}*\n" if patch_version else "")
@@ -540,7 +542,7 @@ def _remediation_blocks(info: dict) -> list[dict]:
     colored emoji swatches (🔴 CVSS, 🟡 CISA KEV, 🟢 protected).
     """
     cve = info.get("cve", "CVE-UNKNOWN")
-    title = info.get("title", "a security vulnerability")
+    title = info.get("title") or "a security vulnerability"
     severity = info.get("severity", "critical")
     cvss = info.get("cvss", "")
     kev = info.get("kev", False)
@@ -562,7 +564,7 @@ def _remediation_blocks(info: dict) -> list[dict]:
         },
         {
             "type": "section",
-            "text": {"type": "mrkdwn", "text": f"*{cve}*"},
+            "text": {"type": "mrkdwn", "text": f"*{title}*\n{cve}"},
         },
         {
             "type": "section",

@@ -245,6 +245,7 @@ class Orchestrator:
         s = ctx.summary
         return {
             "id": GATE_DEPLOY,
+            "title": s.get("title", ""),
             "cve": s.get("cve", ""),
             "patch_type": s.get("patch_type", "Hot"),
             "patch_version": s.get("patch_version", ""),
